@@ -488,7 +488,6 @@ body.lit .bar { animation: none; opacity: 1; }
     <defs>
       <radialGradient id="pool"><stop offset="0" stop-color="#FFC56E" stop-opacity=".62"/><stop offset=".5" stop-color="#FF8A2A" stop-opacity=".16"/><stop offset="1" stop-color="#FF7A1A" stop-opacity="0"/></radialGradient>
       <radialGradient id="wallLit"><stop offset="0" stop-color="#FFB648" stop-opacity=".46"/><stop offset=".45" stop-color="#D9822E" stop-opacity=".26"/><stop offset=".8" stop-color="#C46A1E" stop-opacity=".08"/><stop offset="1" stop-color="#C46A1E" stop-opacity="0"/></radialGradient>
-      <radialGradient id="flame"><stop offset="0" stop-color="#FFFFFF"/><stop offset=".18" stop-color="#FFE3B3"/><stop offset=".45" stop-color="#FFB648" stop-opacity=".5"/><stop offset="1" stop-color="#FF7A1A" stop-opacity="0"/></radialGradient>
       <linearGradient id="fadeG" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="0" y2="-100"><stop offset="0" stop-color="#fff"/><stop offset="1" stop-color="#fff" stop-opacity=".22"/></linearGradient>
       <mask id="fade" maskUnits="userSpaceOnUse" x="-60" y="-120" width="120" height="130"><rect x="-60" y="-120" width="120" height="130" fill="url(#fadeG)"/></mask>
       <filter id="blurF" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="5"/></filter>
@@ -503,7 +502,7 @@ body.lit .bar { animation: none; opacity: 1; }
   </svg>
   <div class="dark" id="dark"></div>
   <div class="floorfade" aria-hidden="true"></div>
-  <div class="flame" id="flame" aria-hidden="true"></div>
+  <div class="flame" id="lampFlame" aria-hidden="true"></div>
   <h1 id="title">Lucerna</h1>
   <div class="kick" data-t="kick">Chess engine · version 2.0</div>
   <div class="copy">
@@ -817,7 +816,7 @@ for (let r = 0; r < 8; r++) for (let f = 0; f < 8; f++) {                 // fil
 /* the lamp: a perspective board, a pawn, and the king's shadow that follows the light */
 const hero = document.querySelector(".hero"), stage = document.getElementById("stage"), board = document.getElementById("board");
 const pawn = document.getElementById("pawn"), shadow = document.getElementById("shadow"), poolE = document.getElementById("poolE");
-const flame = document.getElementById("flame"), wall = document.getElementById("wall"), dark = document.getElementById("dark"), title = document.getElementById("title");
+const flame = document.getElementById("lampFlame"), wall = document.getElementById("wall"), dark = document.getElementById("dark"), title = document.getElementById("title");
 const foot = document.getElementById("foot"), pg0 = document.getElementById("pg0"), pg1 = document.getElementById("pg1");
 const NS = "http://www.w3.org/2000/svg";
 function spring(pos, vel, to, w, dt) {                                    // critically damped: eases in and out, no burst, no overshoot
