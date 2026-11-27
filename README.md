@@ -7,6 +7,8 @@ All code and every network are original. The 1.0 network was trained on Lucerna'
 self-play games, on positions from human games that Lucerna scored itself, and on the
 open Leela Chess Zero training data (see [Training data](#training-data)).
 
+**Website and downloads:** https://lucerna-chess.github.io/lucerna/
+
 ## Features
 
 **Board and move generation**
