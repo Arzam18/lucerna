@@ -820,7 +820,10 @@ const pawn = document.getElementById("pawn"), shadow = document.getElementById("
 const flame = document.getElementById("flame"), wall = document.getElementById("wall"), dark = document.getElementById("dark"), title = document.getElementById("title");
 const foot = document.getElementById("foot"), pg0 = document.getElementById("pg0"), pg1 = document.getElementById("pg1");
 const NS = "http://www.w3.org/2000/svg";
-let tOff = { x: 0, y: 0 }, wallR = 0, lastLeft = null, lastT = 0, W = 0, H = 0, base = { x: 0, y: 0, s: 1 }, lamp = { x: 0, y: 0 }, aim = { x: 0, y: 0 }, follow = false, running = false;
+function spring(pos, vel, to, w, dt) {                                    // critically damped: eases in and out, no burst, no overshoot
+  for (const a of ["x", "y"]) { const acc = w * w * (to[a] - pos[a]) - 2 * w * vel[a]; vel[a] += acc * dt; pos[a] += vel[a] * dt; }
+}
+let lampV = { x: 0, y: 0 }, tOff = { x: 0, y: 0 }, wallR = 0, lastLeft = null, lastT = 0, W = 0, H = 0, base = { x: 0, y: 0, s: 1 }, lamp = { x: 0, y: 0 }, aim = { x: 0, y: 0 }, follow = false, running = false;
 if (touch) hero.classList.add("touch");
 function home(a) {                                                         // where the lamp rests: left of the pawn, so the king shows on the lit wall
   const n = W < 760;
@@ -869,10 +872,9 @@ let t0 = performance.now();
 function tick(t) {
   if (!running) return;
   if (!follow && !still && performance.now() - tiltAt > 1500) aim = home((t - t0) / 1000);
-  const dt = Math.min(64, lastT ? t - lastT : 16.7); lastT = t;
-  const k = 1 - Math.exp(-dt / 140);                                       // same glide at 60, 120 or 144 Hz
+  const dt = Math.min(0.05, lastT ? (t - lastT) / 1000 : 1 / 60); lastT = t;
   const ex = aim.x - lamp.x, ey = aim.y - lamp.y;
-  if (Math.abs(ex) + Math.abs(ey) > 0.15) { lamp.x += ex * k; lamp.y += ey * k; draw(); }   // at rest: draw nothing
+  if (Math.abs(ex) + Math.abs(ey) + Math.abs(lampV.x) + Math.abs(lampV.y) > 0.2) { spring(lamp, lampV, aim, follow ? 9 : 4.5, dt); draw(); }   // at rest: draw nothing
   requestAnimationFrame(tick);
 }
 function point(e) { const r = hero.getBoundingClientRect(); aim = { x: e.clientX - r.left, y: e.clientY - r.top }; follow = true; }
@@ -881,7 +883,7 @@ hero.addEventListener("pointerdown", point);
 hero.addEventListener("pointerleave", () => { follow = false; t0 = performance.now(); });
 hero.addEventListener("pointerup", e => { if (e.pointerType !== "mouse") follow = false; });
 hero.addEventListener("pointercancel", () => { follow = false; t0 = performance.now(); });   // a swipe that turns into a scroll lets go of the lamp
-new IntersectionObserver(es => { const on = es[0].isIntersecting; if (on && !running) { running = true; lastT = 0; requestAnimationFrame(tick); } else if (!on) running = false; }).observe(hero);
+new IntersectionObserver(es => { const on = es[0].isIntersecting; if (on && !running) { running = true; lastT = 0; lampV = { x: 0, y: 0 }; requestAnimationFrame(tick); } else if (!on) running = false; }).observe(hero);
 addEventListener("resize", layout);
 
 /* the guide: the hero's lamp leaves the room and walks the reader through every chapter, then goes out */
@@ -919,10 +921,15 @@ function guideTarget() {
   return { x: gpos.x, y: gpos.y, show: true };
 }
 const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
-function guideTick() {
+const gpage = { x: gpos.x, y: gpos.y + scrollY }, gvel = { x: 0, y: 0 };
+let gT = 0;
+function guideTick(t) {
   const g = guideTarget();
   if (innerWidth < 760 && !g.end && g.show) g.x = innerWidth - 12;
-  const k = calm ? 1 : 0.1; gpos.x += (g.x - gpos.x) * k; gpos.y += (g.y - gpos.y) * k;
+  const dt = Math.min(0.05, gT ? (t - gT) / 1000 : 1 / 60); gT = t;
+  const to = { x: g.x, y: g.y + scrollY };
+  if (calm) { gpage.x = to.x; gpage.y = to.y; } else spring(gpage, gvel, to, 5.5, dt);
+  gpos.x = gpage.x; gpos.y = gpage.y - scrollY;
   guide.style.transform = `translate(${gpos.x}px, ${gpos.y}px)`;
   guide.classList.toggle("on", g.show && !endOut);
   if (g.end && !endOut && document.getElementById("end").classList.contains("out")) { endOut = true; guide.classList.add("out"); }
