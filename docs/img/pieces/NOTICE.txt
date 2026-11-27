@@ -1,0 +1,4 @@
+Chess piece images: the "Merida" set by Armando Hernandez Marroquin,
+taken unchanged from Lichess (https://github.com/lichess-org/lila, public/piece/merida).
+Licence: GNU General Public License, version 2 or later
+(https://www.gnu.org/licenses/gpl-2.0.txt), as listed in lila's COPYING.md.
