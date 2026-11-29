@@ -512,7 +512,7 @@ body.lit .bar { animation: none; opacity: 1; }
 </section>
 
 <section class="game" id="game">
-  <div class="rh"><span>Lucerna 2.0</span><span class="folio">— 2 —</span><span>1. e4</span></div>
+  <div class="rh"><span>Lucerna 2.0</span><span class="folio">— 2 —</span><span title="Anderssen – Kieseritzky, London 1851: the Immortal Game">19… Qxa1+</span></div>
   <div class="ops">
     <div class="opside">
       <h2 data-t="o_h">Openings.</h2>
@@ -525,14 +525,14 @@ body.lit .bar { animation: none; opacity: 1; }
 
 <section class="ch" id="mark">
   <div class="story">
-    <div class="head rv"><div class="rh"><span>Lucerna 2.0</span><span class="folio">— 3 —</span><span>1… e6</span></div><h2 data-t="s_h">In its light, a pawn casts the shadow of a <em>king</em>.</h2></div>
+    <div class="head rv"><div class="rh"><span>Lucerna 2.0</span><span class="folio">— 3 —</span><span title="Anderssen – Kieseritzky, London 1851: the Immortal Game">20. Ke2</span></div><h2 data-t="s_h">In its light, a pawn casts the shadow of a <em>king</em>.</h2></div>
     <figure class="rv"><div class="pic"><img src="img/white-pawn.jpg" alt="" loading="lazy" width="1100" height="1648" style="object-position:50% 45%"></div><figcaption>Photo · <a href="https://unsplash.com/photos/eNhQa8SD50A">Andrey Soldatov</a> / Unsplash</figcaption></figure>
     <p class="lede rv" data-t="s_p">Lucerna is Latin for lamp. Every engine starts as a pawn. This one first taught itself, generation after generation, then learned from millions of games played by people and by Leela Chess Zero.</p>
   </div>
 </section>
 
 <section class="ch" id="inside">
-  <div class="rv"><div class="rh"><span>Lucerna 2.0</span><span class="folio">— 4 —</span><span>2. e4</span></div><h2 data-t="i_h">Search and evaluation.</h2></div>
+  <div class="rv"><div class="rh"><span>Lucerna 2.0</span><span class="folio">— 4 —</span><span title="Anderssen – Kieseritzky, London 1851: the Immortal Game">20… Na6</span></div><h2 data-t="i_h">Search and evaluation.</h2></div>
   <figure class="band rv"><div class="pic"><img src="img/pawn-vs-army.jpg" alt="" loading="lazy" width="1800" height="1200" style="object-position:50% 55%"><svg class="tree" viewBox="0 0 210 90" preserveAspectRatio="xMidYMid slice" aria-hidden="true"></svg></div><figcaption>Photo · <a href="https://unsplash.com/photos/bvKxbBnV3Ps">Edoardo Bortoli</a> / Unsplash</figcaption></figure>
   <div class="book rv"><p data-t="i_p1"><b>Evaluation.</b> Lucerna judges a position with an efficiently updatable neural network (NNUE). 768 inputs per side feed a layer of 512 neurons, mirrored for both colours, with SCReLU activation and eight output buckets. It runs on AVX2 instructions and is updated move by move rather than recomputed.</p><p data-t="i_p2"><b>Search.</b> A principal variation search with null-move pruning, late move reductions and internal iterative reductions decides which moves deserve a deeper look. Singular extensions, with double and negative extensions and multi-cut, spend extra effort on the one move that really matters.</p><p data-t="i_p3"><b>Everything else.</b> Lazy SMP lets many threads share one transposition table. Lucerna speaks UCI, so it runs in Arena, Cute Chess, BanksiaGUI or En Croissant. Every change to the engine is kept only if it wins an SPRT match against the version before it.</p></div>
 </section>
@@ -541,7 +541,7 @@ body.lit .bar { animation: none; opacity: 1; }
   <div class="think-track" id="thinkTrack">
     <div class="think-stick s1" id="thinkStick">
       <div class="think-text">
-        <div class="rh"><span>Lucerna 2.0</span><span class="folio">— 5 —</span><span>2… e5</span></div>
+        <div class="rh"><span>Lucerna 2.0</span><span class="folio">— 5 —</span><span title="Anderssen – Kieseritzky, London 1851: the Immortal Game">21. Nxg7+</span></div>
         <h2 data-t="k_h">See how it thinks.</h2>
         <div class="steps">
           <div class="step on"><div class="num">01 / 05</div><h3 data-t="s1_t">The position</h3><p data-t="s1_d">Lucerna receives the board from your chess program, piece by piece.</p></div>
@@ -570,7 +570,7 @@ body.lit .bar { animation: none; opacity: 1; }
 </section>
 
 <section class="ch" id="data">
-  <div class="rv"><div class="rh"><span>Lucerna 2.0</span><span class="folio">— 6 —</span><span>2… Bb7</span></div><h2 data-t="d_h">Training data.</h2><p class="lede" data-t="d_p">The 1.0 network learned from three sources. Each square below is one sixty-fourth of the data.</p></div>
+  <div class="rv"><div class="rh"><span>Lucerna 2.0</span><span class="folio">— 6 —</span><span title="Anderssen – Kieseritzky, London 1851: the Immortal Game">21… Kd8</span></div><h2 data-t="d_h">Training data.</h2><p class="lede" data-t="d_p">The 1.0 network learned from three sources. Each square below is one sixty-fourth of the data.</p></div>
   <div class="data">
     <div class="dboard" id="dboard" aria-hidden="true"></div>
     <ul class="legend">
@@ -583,7 +583,7 @@ body.lit .bar { animation: none; opacity: 1; }
 </section>
 
 <section class="ch" id="get">
-  <div class="rv"><div class="rh"><span>Lucerna 2.0</span><span class="folio">— 7 —</span><span>3. Ne2</span></div><h2 data-t="dl_h">Download.</h2></div>
+  <div class="rv"><div class="rh"><span>Lucerna 2.0</span><span class="folio">— 7 —</span><span title="Anderssen – Kieseritzky, London 1851: the Immortal Game">22. Qf6+!!</span></div><h2 data-t="dl_h">Download.</h2></div>
   <div class="take">
     <div class="rv"><div class="after"><span data-t="g_note">Windows, 64-bit. Each file is about 7.9 MB. If the first one does not start on your computer, try the next.</span><br><a href="https://lichess.org/@/LucernaBot" data-t="play">Or play it on Lichess →</a></div>
       <div class="builds">
@@ -597,7 +597,7 @@ body.lit .bar { animation: none; opacity: 1; }
 </section>
 
 <section class="ch" id="road">
-  <div class="rv"><div class="rh"><span>Lucerna 2.0</span><span class="folio">— 8 —</span><span>3… Nf6</span></div><h2 data-t="ro_h">What's next.</h2></div>
+  <div class="rv"><div class="rh"><span>Lucerna 2.0</span><span class="folio">— 8 —</span><span title="Anderssen – Kieseritzky, London 1851: the Immortal Game">22… Nxf6</span></div><h2 data-t="ro_h">What's next.</h2></div>
   <div class="next">
     <p class="rv"><b data-t="ro1t">1.0</b><span class="when" data-t="w1">27 Oct 2026 · released</span><span data-t="ro1d">The first public release.</span><span class="sub" data-t="ro1x">An original NNUE from three data sources, singular extensions, Lazy SMP and three Windows builds.</span></p>
     <p class="rv"><b>CCRL</b><span class="when" data-t="w2">Next</span><span data-t="ro2d">An independent rating on the Computer Chess Rating Lists.</span><span class="sub" data-t="ro2x">Submitted to the testers for the blitz and 40/15 lists; the results will appear here.</span></p>
@@ -606,7 +606,7 @@ body.lit .bar { animation: none; opacity: 1; }
 </section>
 
 <section class="ch titlepage" id="thanks">
-  <div class="rv"><div class="rh"><span>Lucerna 2.0</span><span class="folio">— 9 —</span><span>4. Ng3</span></div><h2 data-t="th_h">Thanks.</h2></div>
+  <div class="rv"><div class="rh"><span>Lucerna 2.0</span><span class="folio">— 9 —</span><span title="Anderssen – Kieseritzky, London 1851: the Immortal Game">23. Be7#</span></div><h2 data-t="th_h">Thanks.</h2></div>
   <svg class="orn rv" viewBox="-24 -64 48 68" aria-hidden="true"><use href="#pawnP" fill="#FFB648"/></svg>
   <p class="thanks rv" data-t="th_p">Lucerna 1.0 learned from the open training data of <a href="https://lczero.org/">Leela Chess Zero</a> (ODbL), and from games in the <a href="https://database.lichess.org/">Lichess</a> database (CC0) and the <a href="https://database.nikonoel.fr/">Lichess Elite</a> Database, which it scored itself. The clear code of <a href="https://github.com/mhouppin/stash-bot">Stash</a> gave us many ideas. <a href="https://github.com/cutechess/cutechess">Cute Chess</a> played every one of our test matches, and <a href="https://github.com/lichess-bot-devs/lichess-bot">lichess-bot</a> lets LucernaBot play online. The chess pieces are the Merida set by Armando Hernandez Marroquin (GPLv2+), from <a href="https://github.com/lichess-org/lila">Lichess</a>. Thank you.</p>
 </section>
