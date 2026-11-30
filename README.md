@@ -14,6 +14,58 @@ Lucerna 2.0 is the current version (released 15 Nov 2026). All releases: https:/
 This branch holds the 2.0 source. Built with the network in `nets/` it reproduces the released
 2.0 binaries exactly (`bench` = 947330 nodes); the engine reports itself as `Lucerna 2.0-dev`.
 
+## The story
+
+*Lucerna* is Latin for "lamp". The logo is a pawn standing in that lamp's light, and the shadow
+it throws on the wall is a king's. Every engine starts as a pawn.
+
+Lucerna began in October 2026 with one person who does not write code and one AI that does.
+Tessera chose the direction, ran the tests and kept asking "can it be stronger?"; Claude wrote
+the engine, the trainer and the test tools.
+
+The first Lucerna knew almost nothing about chess: a few lines of hand-written evaluation. It
+played thousands of games against itself, a network learned from those games, the new network
+played the next generation of games, and so on. Six days later, Lucerna 1.0 was released, and in
+its first match against an established engine (Stash 36) it scored 72.8%.
+
+Between 1.0 and 2.0 more than ninety ideas were written down, numbered and tested. An idea was
+kept only if it won its match, and most did not. The ones that survived became Lucerna 2.0: a
+larger network taught by much larger "teacher" networks, a faster and smarter search, and about
++180 Elo over 1.0 in our own tests.
+
+Then, at the end of November, a disk accident wiped the working folder: notes, training data and
+the teacher networks. The source of 2.0 was found again in an old download, the network was cut
+out of the released program, and the lost lab notes were pieced back together from old work logs.
+The lamp is lit again, and work on Lucerna 3.0 has begun.
+
+## Ideas from the lab notebook
+
+Every idea got a number, a reason, a test decided in advance, and a result. A few of the 96 so far:
+
+**Kept**
+- **Teachers and students.** Large 3072-wide networks that never run in the engine are trained
+  first; they rescore the training positions, and the small engine network learns from them.
+  The first student taught this way gained about +21 Elo over the same network trained directly.
+- **Three teachers, one label.** The 2.0 training positions carry the average of three teachers'
+  scores, so their separate mistakes partly cancel.
+- **A one-multiply output layer, exactly.** The squared activation `v²` (up to 65025) does not fit
+  a signed 16-bit lane, so the usual code splits each weight in two and multiplies twice. Storing
+  `v² − 32768` instead fits, and adding back `32768 × Σw` makes the result exact: the same evals
+  bit for bit, about 7 % faster.
+- **Testing under rating conditions.** A transposition-table change that looked neutral in normal
+  tests scored +24 Elo once the hash table was put under the pressure of long rating games.
+
+**Learned (not kept yet)**
+- **"Who attacks whom" as network input.** Designed here as *relation inputs*, and later found to
+  be the same idea as the threat inputs used by today's top engines. At equal search effort it was
+  worth about +100 Elo, but the extra updates made the engine a third slower, which ate the gain at
+  short time controls. Making it cheap is one of the big goals for 3.0.
+- **Lower loss is not more strength.** Several networks with a clearly better held-out loss played
+  no better; tactical inputs were worth about four times what their loss gain predicted. Every
+  network is now judged by games.
+- **Search noise.** Breaking ties between equal moves in a different order moves a depth-9 score by
+  about 45 centipawns on average: the search is far noisier than the eval differences we train for.
+
 ## Features
 
 **Board and move generation**
