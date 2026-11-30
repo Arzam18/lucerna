@@ -14,33 +14,26 @@ Lucerna 2.0 is the current version (released 15 Nov 2026). All releases: https:/
 This branch holds the 2.0 source. Built with the network in `nets/` it reproduces the released
 2.0 binaries exactly (`bench` = 947330 nodes); the engine reports itself as `Lucerna 2.0-dev`.
 
-## The story
+## Development history
 
-*Lucerna* is Latin for "lamp". The logo is a pawn standing in that lamp's light, and the shadow
-it throws on the wall is a king's. Every engine starts as a pawn.
-
-Lucerna began in October 2026 with one person who does not write code and one AI that does.
-Tessera chose the direction, ran the tests and kept asking "can it be stronger?"; Claude wrote
-the engine, the trainer and the test tools.
-
-The first Lucerna knew almost nothing about chess: a few lines of hand-written evaluation. It
-played thousands of games against itself, a network learned from those games, the new network
-played the next generation of games, and so on. Six days later, Lucerna 1.0 was released, and in
-its first match against an established engine (Stash 36) it scored 72.8%.
-
-Between 1.0 and 2.0 more than ninety ideas were written down, numbered and tested. An idea was
-kept only if it won its match, and most did not. The ones that survived became Lucerna 2.0: a
-larger network taught by much larger "teacher" networks, a faster and smarter search, and about
-+180 Elo over 1.0 in our own tests.
-
-Then, at the end of November, a disk accident wiped the working folder: notes, training data and
-the teacher networks. The source of 2.0 was found again in an old download, the network was cut
-out of the released program, and the lost lab notes were pieced back together from old work logs.
-The lamp is lit again, and work on Lucerna 3.0 has begun.
+- **21 Oct 2026** – Project started. Tessera sets the direction and runs the tests; Claude
+  (Anthropic) writes the code. The first version uses a small hand-written evaluation.
+- **Oct 2026** – Self-play generations: each network plays games at 5000 nodes per move, and the
+  next network is trained on them. Leela Chess Zero data and rescored Lichess Elite games are added.
+- **27 Oct 2026** – **Lucerna 1.0**: (768 → 512) × 2 network. 72.8 % against Stash 36 in our
+  tests (200 games, 10+0.1).
+- **Nov 2026** – Staged move generation, 4-entry transposition-table buckets, threat-aware move
+  ordering; king-bucketed networks trained from 3072-wide teacher networks.
+- **15 Nov 2026** – **Lucerna 2.0**: 768-wide network with 4 king buckets, about +180 Elo over 1.0
+  in our tests (fixed nodes).
+- **Late Nov 2026** – A disk accident erased the working folder (data, notes, teacher networks).
+  The 2.0 source and network were recovered; the training pipeline is being rebuilt.
+- **Dec 2026** – Work on Lucerna 3.0.
 
 ## Ideas from the lab notebook
 
-Every idea got a number, a reason, a test decided in advance, and a result. A few of the 96 so far:
+Every idea got a number, a reason, a test decided in advance, and a result. Most of these are known
+ideas that we implemented and tested ourselves, not new inventions. A few of the 96 so far:
 
 **Kept**
 - **Teachers and students.** Large 3072-wide networks that never run in the engine are trained
@@ -56,8 +49,8 @@ Every idea got a number, a reason, a test decided in advance, and a result. A fe
   tests scored +24 Elo once the hash table was put under the pressure of long rating games.
 
 **Learned (not kept yet)**
-- **"Who attacks whom" as network input.** Designed here as *relation inputs*, and later found to
-  be the same idea as the threat inputs used by today's top engines. At equal search effort it was
+- **"Who attacks whom" as network input.** We arrived at it as *relation inputs* and then found it
+  is the same idea as the threat inputs used by today's top engines. At equal search effort it was
   worth about +100 Elo, but the extra updates made the engine a third slower, which ate the gain at
   short time controls. Making it cheap is one of the big goals for 3.0.
 - **Lower loss is not more strength.** Several networks with a clearly better held-out loss played
