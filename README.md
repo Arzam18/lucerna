@@ -18,13 +18,16 @@ The board uses bitboards with magic attacks for the sliding pieces. Moves are ge
 pseudo-legally and checked for legality when they are made, and move generation is verified with
 perft.
 
-The search is a principal variation search with iterative deepening and aspiration windows. It
-prunes with null move, reverse futility, razoring, futility, late move pruning and SEE, reduces late
-moves and positions without a hash move, and extends checks and singular moves (with double and
-negative extensions and multi-cut). Moves are ordered by the hash move, MVV/LVA with capture
-history, killers, counter moves, butterfly history and one- and two-ply continuation history.
-Quiescence search filters captures by SEE. The transposition table is shared between threads
-(Lazy SMP), and time use adapts to how stable the best move is.
+The search is a principal variation search with iterative deepening and aspiration windows:
+
+- Pruning: null move, reverse futility, razoring, futility, late move pruning, SEE
+- Reductions and extensions: late move reductions, internal iterative reductions, check
+  extension, singular extensions with double and negative extensions and multi-cut
+- Move ordering: hash move, MVV/LVA with capture history, killers, counter moves, butterfly
+  history, one- and two-ply continuation history
+- Quiescence search with SEE filtering
+- Shared transposition table with Lazy SMP, and time management that adapts to how stable the
+  best move is
 
 The evaluation is a small NNUE: 768 inputs feeding a 512-wide layer for each side, a squared clipped
 ReLU, and one of eight outputs chosen by the number of pieces left. It was trained from nothing.
@@ -54,10 +57,12 @@ run inside the engine; their job is to score the training positions again. The 2
 learned the average of three teachers' scores over 320 epochs, on about 1.9 billion positions from
 more self-play generations (7–13), more Leela Chess Zero test80 data and Lichess Elite games.
 
-The search gained staged move generation (the hash move is tried before any moves are generated),
-a history table that also looks at whether a move escapes an attack, a transposition table with
-four entries per bucket, and a flag that remembers whether a position was on the principal
-variation.
+The search gained:
+
+- Staged move generation: the hash move is tried before any moves are generated
+- A history table that also looks at whether a move escapes an attack
+- A transposition table with four entries per bucket
+- A flag that remembers whether a position was on the principal variation
 
 This repository holds the 2.0 source. If you build it with the network in `nets/`, you get the same
 engine as the released binaries (`bench` gives 947330 nodes). It reports itself as `Lucerna 2.0-dev`.
