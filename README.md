@@ -2,68 +2,54 @@
 
 # Lucerna
 
-Lucerna (Latin for "lamp") is a UCI chess engine written from scratch in C++20.
-All code and every network are original. The networks were trained on Lucerna's own
-self-play games, on positions from human games that Lucerna scored itself, and on the
-open Leela Chess Zero training data (see [Training data](#training-data)).
+Lucerna is a UCI chess engine written from scratch in C++20. The name is Latin for "lamp". The
+code and the networks are our own; the networks were trained on Lucerna's self-play games, on
+human games that Lucerna scored itself, and on the open Leela Chess Zero training data.
 
-### ⬇ [Download Lucerna 2.0](https://github.com/lucerna-chess/lucerna/releases/latest) · 🌐 [Website](https://lucerna-chess.github.io/lucerna/)
+The current version is 2.0, released on 15 November 2026. Windows builds are on the
+[download page](https://github.com/lucerna-chess/lucerna/releases/latest), and there is a small
+[website](https://lucerna-chess.github.io/lucerna/) as well.
 
-Lucerna 2.0 is the current version (released 15 Nov 2026). All releases: https://github.com/lucerna-chess/lucerna/releases
+This repository holds the 2.0 source. If you build it with the network in `nets/`, you get the same
+engine as the released binaries (`bench` gives 947330 nodes). It reports itself as `Lucerna 2.0-dev`.
 
-This branch holds the 2.0 source. Built with the network in `nets/` it reproduces the released
-2.0 binaries exactly (`bench` = 947330 nodes); the engine reports itself as `Lucerna 2.0-dev`.
+## Testing
 
-## How we test
+We write every idea down before testing it: why we want to try it, how it will be tested and what
+result would make us drop it. There have been about a hundred so far, and most of them were dropped.
 
-Nothing goes into Lucerna because it looks good on paper.
+A search change goes in only if it wins an SPRT match against the current version at 8+0.08
+(elo0 0, elo1 5). New networks have to win games too. A lower validation loss on its own has
+misled us more than once, so we no longer trust it. Speed work is only accepted when it changes
+nothing else, meaning the bench node count stays the same and thousands of test positions get
+exactly the same evaluation. Move generation is checked with perft.
 
-- **Every idea is written down first.** It gets a number, the reason for trying it, the test that
-  will decide it and the result that would kill it, all before the test runs. About 100 ideas so
-  far; most were rejected, and the failures are recorded as carefully as the successes.
-- **Search changes must win games.** A change is merged only after an SPRT match against the
-  current version (8+0.08, elo0 = 0, elo1 = 5, pentanomial statistics). "No worse" is not enough.
-- **Networks are judged by games, not by loss.** A lower validation loss has often meant nothing at
-  the board, so every network plays a match (fixed nodes and real time controls) against the
-  current one. Validation positions are never used for training.
-- **Speed changes must change nothing else.** An optimisation is accepted only if the `bench` node
-  count is identical and the evaluation of thousands of test positions matches bit for bit.
-- **Move generation is checked with perft** against known node counts.
-- **We test under rating conditions.** One thread, long time controls and a small, full hash table,
-  as in CCRL games, because some changes only show their effect there.
-- **Releases are reproducible.** Building this source with the network in `nets/` gives the same
-  `bench` (947330 nodes) as the released 2.0 binaries.
-- **Clean data.** No Stockfish networks or Stockfish evaluations are used for training; outside
-  data is used under its licence (Leela Chess Zero data under ODbL).
+Some changes only show up under rating conditions, so we also test with one thread, longer time
+controls and a small hash table, close to how CCRL runs its games. No Stockfish networks or
+Stockfish evaluations are used anywhere in training.
 
-## Features
+## Engine
 
-**Board and move generation**
-- Bitboards with magic sliding-piece attacks
-- Pseudo-legal generation with legality checked on make, verified by perft
+The board uses bitboards with magic attacks for the sliding pieces. Moves are generated
+pseudo-legally and checked for legality when they are made.
 
-**Search**
-- Principal variation search inside iterative deepening, with aspiration windows
-- Shared transposition table (lockless, xor-verified) and Lazy SMP for multiple threads
-- Pruning: null move, reverse futility, razoring, late move pruning, futility, SEE pruning
-- Late move reductions, internal iterative reductions, check extension
-- Singular extensions with double and negative extensions and multi-cut
-- Staged move generation (TT move first, then captures and quiets generated on demand)
-- Move ordering: MVV/LVA with capture history, threat-aware butterfly history (moves that escape
-  an attack are ranked up) and 1-/2-ply continuation history
-- Transposition table with 4 entries per bucket and a PV flag (ttPv)
-- Quiescence search with SEE filtering
-- Time management that adapts to best-move stability and node distribution
+The search is a principal variation search with iterative deepening and aspiration windows. It
+prunes with null move, reverse futility, razoring, futility, late move pruning and SEE, reduces late
+moves, and extends singular moves (with double and negative extensions and multi-cut). Moves are
+generated in stages, starting with the hash move. Ordering uses capture history, a butterfly
+history that also looks at whether a move escapes an attack, and one- and two-ply continuation
+history. The transposition table is shared between threads (Lazy SMP), holds four entries per
+bucket and remembers whether a position was on the principal variation. Time use adapts to how
+stable the best move is.
 
-**Evaluation**
-- NNUE: 4 king buckets (by the own king's rank, mirrored for files e–h) × 768 inputs → 768 hidden,
-  × 2 perspectives, SCReLU activation, 8 output buckets chosen by piece count
-- Incrementally updated, lazily computed accumulators; AVX2 output layer
-- The network is embedded in the binary
+The evaluation is an NNUE. Each side's king position picks one of four input buckets (by rank,
+with the board mirrored when the king is on the e to h files), feeding a 768-wide layer for each
+side, a squared clipped ReLU, and one of eight outputs chosen by the number of pieces left. The
+network is compiled into the program.
 
 ## Building
 
-Requires a C++20 compiler (GCC or Clang) and `make`.
+You need a C++20 compiler (GCC or Clang) and `make`.
 
 ```
 make                      # native build for this CPU
@@ -72,8 +58,8 @@ make ARCH=x86-64-v2       # SSE4.2/POPCNT build
 make ARCH=x86-64          # baseline build
 ```
 
-The network in `nets/` is embedded at compile time. If the build fails while
-linking statically on Linux, use `make LDFLAGS=`.
+The network in `nets/` is embedded at compile time. If static linking fails on Linux, use
+`make LDFLAGS=`.
 
 ## UCI options
 
@@ -84,46 +70,38 @@ linking statically on Linux, use `make LDFLAGS=`.
 | Move Overhead | 30 | 0–5000 | Milliseconds reserved per move for GUI and network delays |
 | EvalFile | `<embedded>` | path | Load a different network file |
 
-Extra commands: `bench [depth]`, `d` (show board), `eval`, `go perft N`.
+There are also a few extra commands: `bench [depth]`, `d` to show the board, `eval`, and
+`go perft N`.
 
-## How the network was trained
+## Training
 
-1. Self-play games at 5000 nodes per move from randomised, balanced openings. The first
-   generation started from a simple hand-written evaluation; every later generation
-   played with the previous network.
-2. Each position stores a score and the game result. The training target is 75% of the
-   sigmoid of the score and 25% of the result. Positions in check and positions whose
-   best move is a capture or promotion are skipped.
-3. A network is trained (PyTorch, cosine learning rate) and kept only if it beats the
-   previous best in a match. Tools for data generation, conversion, training and testing
-   are in `tools/`.
-4. From 2.0 on, large 3072-wide "teacher" networks (`tools/teacher.py`) are trained first and
-   relabel the training positions; the 2.0 network (768 hidden, 320 epochs)
-   learns the average of three teachers' scores.
+The first networks came from self-play. Lucerna started with a small hand-written evaluation, played
+games at 5000 nodes per move from random balanced openings, and a network was trained on them. That
+network played the next round of games, and so on. Each position keeps a score and the final result,
+and the training target is 75% score and 25% result. Positions in check, and positions where the
+best move is a capture or promotion, are left out.
 
-## Training data
+For 2.0 we added a teacher step. Several much larger networks, 3072 wide, were trained first. They
+never run inside the engine; their job is to score the training positions again. The 768-wide 2.0
+network then learned the average of three teachers' scores over 320 epochs. In total it saw about
+1.9 billion positions from Lucerna's self-play, the Leela Chess Zero test80 data, and Lichess
+Elite games. The scripts are in `tools/`.
 
-The 2.0 network (`nets/default.nnue`) was trained on the same kinds of data, extended with later
-self-play generations (7–13) and more Leela Chess Zero test80 files, about 1.9 billion positions in
-all, scored by the teachers. The 1.0 network (80 epochs) was trained on about 270 million positions:
+The 1.0 network was smaller and trained on about 270 million positions:
 
 | Source | Positions | Scores from |
 |---|---|---|
 | Lucerna self-play, generations 7–11 | 125 M | Lucerna |
-| [Leela Chess Zero training data](https://storage.lczero.org/files/training_data/) (test80, standard-chess games only) | 109 M | Lc0 search value |
+| [Leela Chess Zero training data](https://storage.lczero.org/files/training_data/) (test80, standard chess only) | 109 M | Lc0 search value |
 | [Lichess Elite Database](https://database.nikonoel.fr/) (November 2025, from the CC0 [Lichess database](https://database.lichess.org/)) | 13.6 M | Lucerna, rescored with `lucerna rescore` |
 
-The Leela Chess Zero training data is made available under the
-[Open Database License (ODbL 1.0)](http://opendatacommons.org/licenses/odbl/1.0/), with its
-contents under the [Database Contents License (DbCL 1.0)](http://opendatacommons.org/licenses/dbcl/1.0/).
-Thank you to the Leela Chess Zero project, Lichess, and the maintainer of the Lichess Elite
-Database for publishing this data.
+The Leela Chess Zero training data is published under the
+[Open Database License (ODbL 1.0)](http://opendatacommons.org/licenses/odbl/1.0/), with its contents
+under the [Database Contents License (DbCL 1.0)](http://opendatacommons.org/licenses/dbcl/1.0/).
+Thanks to the Leela Chess Zero project, Lichess, and the maintainer of the Lichess Elite Database
+for making this data available.
 
-## License
+## License and authors
 
-MIT, see [LICENSE](LICENSE).
-
-## Authors
-
-- Tessera: project owner, direction and testing
-- Claude (Anthropic): co-author, wrote the engine, training pipeline and tests
+Lucerna is MIT licensed, see [LICENSE](LICENSE). It is made by Tessera, who runs the project and the
+testing, together with Claude (Anthropic), who wrote the engine, the training code and the tests.
