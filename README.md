@@ -14,22 +14,6 @@ Lucerna 2.0 is the current version (released 15 Nov 2026). All releases: https:/
 This branch holds the 2.0 source. Built with the network in `nets/` it reproduces the released
 2.0 binaries exactly (`bench` = 947330 nodes); the engine reports itself as `Lucerna 2.0-dev`.
 
-## Development history
-
-- **21 Oct 2026** – Project started. Tessera sets the direction and runs the tests; Claude
-  (Anthropic) writes the code. The first version uses a small hand-written evaluation.
-- **Oct 2026** – Self-play generations: each network plays games at 5000 nodes per move, and the
-  next network is trained on them. Leela Chess Zero data and rescored Lichess Elite games are added.
-- **27 Oct 2026** – **Lucerna 1.0**: (768 → 512) × 2 network. 72.8 % against Stash 36 in our
-  tests (200 games, 10+0.1).
-- **Nov 2026** – Staged move generation, 4-entry transposition-table buckets, threat-aware move
-  ordering; king-bucketed networks trained from 3072-wide teacher networks.
-- **15 Nov 2026** – **Lucerna 2.0**: 768-wide network with 4 king buckets, about +180 Elo over 1.0
-  in our tests (fixed nodes).
-- **Late Nov 2026** – A disk accident erased the working folder (data, notes, teacher networks).
-  The 2.0 source and network were recovered; the training pipeline is being rebuilt.
-- **Dec 2026** – Work on Lucerna 3.0.
-
 ## How we test
 
 Nothing goes into Lucerna because it looks good on paper.
