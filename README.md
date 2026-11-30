@@ -30,34 +30,27 @@ This branch holds the 2.0 source. Built with the network in `nets/` it reproduce
   The 2.0 source and network were recovered; the training pipeline is being rebuilt.
 - **Dec 2026** – Work on Lucerna 3.0.
 
-## Ideas from the lab notebook
+## How we test
 
-Every idea got a number, a reason, a test decided in advance, and a result. Most of these are known
-ideas that we implemented and tested ourselves, not new inventions. A few of the 96 so far:
+Nothing goes into Lucerna because it looks good on paper.
 
-**Kept**
-- **Teachers and students.** Large 3072-wide networks that never run in the engine are trained
-  first; they rescore the training positions, and the small engine network learns from them.
-  An early student taught this way gained about +21 Elo over the previous best network.
-- **Three teachers, one label.** The 2.0 training positions carry the average of three teachers'
-  scores, so their separate mistakes partly cancel.
-- **A one-multiply output layer, exactly.** The squared activation `v²` (up to 65025) does not fit
-  a signed 16-bit lane, so the usual code splits each weight in two and multiplies twice. Storing
-  `v² − 32768` instead fits, and adding back `32768 × Σw` makes the result exact: the same evals
-  bit for bit, about 7 % faster.
-- **Testing under rating conditions.** A transposition-table change that looked neutral in normal
-  tests scored +24 Elo once the hash table was put under the pressure of long rating games.
-
-**Learned (not kept yet)**
-- **"Who attacks whom" as network input.** We arrived at it as *relation inputs* and then found it
-  is the same idea as the threat inputs used by today's top engines. At equal search effort it was
-  worth about +100 Elo, but the extra updates made the engine a third slower, which ate the gain at
-  short time controls. Making it cheap is one of the big goals for 3.0.
-- **Lower loss is not more strength.** Several networks with a clearly better held-out loss played
-  no better; tactical inputs were worth about four times what their loss gain predicted. Every
-  network is now judged by games.
-- **Search noise.** Breaking ties between equal moves in a different order moves a depth-9 score by
-  about 45 centipawns on average: the search is far noisier than the eval differences we train for.
+- **Every idea is written down first.** It gets a number, the reason for trying it, the test that
+  will decide it and the result that would kill it, all before the test runs. About 100 ideas so
+  far; most were rejected, and the failures are recorded as carefully as the successes.
+- **Search changes must win games.** A change is merged only after an SPRT match against the
+  current version (8+0.08, elo0 = 0, elo1 = 5, pentanomial statistics). "No worse" is not enough.
+- **Networks are judged by games, not by loss.** A lower validation loss has often meant nothing at
+  the board, so every network plays a match (fixed nodes and real time controls) against the
+  current one. Validation positions are never used for training.
+- **Speed changes must change nothing else.** An optimisation is accepted only if the `bench` node
+  count is identical and the evaluation of thousands of test positions matches bit for bit.
+- **Move generation is checked with perft** against known node counts.
+- **We test under rating conditions.** One thread, long time controls and a small, full hash table,
+  as in CCRL games, because some changes only show their effect there.
+- **Releases are reproducible.** Building this source with the network in `nets/` gives the same
+  `bench` (947330 nodes) as the released 2.0 binaries.
+- **Clean data.** No Stockfish networks or Stockfish evaluations are used for training; outside
+  data is used under its licence (Leela Chess Zero data under ODbL).
 
 ## Features
 
@@ -141,11 +134,6 @@ The Leela Chess Zero training data is made available under the
 contents under the [Database Contents License (DbCL 1.0)](http://opendatacommons.org/licenses/dbcl/1.0/).
 Thank you to the Leela Chess Zero project, Lichess, and the maintainer of the Lichess Elite
 Database for publishing this data.
-
-## Testing
-
-Search changes are accepted only after an SPRT test (cutechess-cli, 8+0.08,
-elo0=0, elo1=5) against the current version.
 
 ## License
 
