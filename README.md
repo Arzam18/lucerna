@@ -14,30 +14,6 @@ Lucerna 2.0 is the current version (released 15 Nov 2026). All releases: https:/
 This branch holds the 2.0 source. Built with the network in `nets/` it reproduces the released
 2.0 binaries exactly (`bench` = 947330 nodes); the engine reports itself as `Lucerna 2.0-dev`.
 
-## The story
-
-*Lucerna* is Latin for "lamp". The logo is a pawn standing in that lamp's light, and the shadow
-it throws on the wall is a king's. Every engine starts as a pawn.
-
-Lucerna began in October 2026 with one person who does not write code and one AI that does.
-Tessera chose the direction, ran the tests and kept asking "can it be stronger?"; Claude wrote
-the engine, the trainer and the test tools.
-
-The first Lucerna knew almost nothing about chess: a few lines of hand-written evaluation. It
-played thousands of games against itself, a network learned from those games, the new network
-played the next generation of games, and so on. Six days later, Lucerna 1.0 was released, and in
-its first match against an established engine (Stash 36) it scored 72.8%.
-
-Between 1.0 and 2.0 more than ninety ideas were written down, numbered and tested. An idea was
-kept only if it won its match, and most did not. The ones that survived became Lucerna 2.0: a
-larger network taught by much larger "teacher" networks, a faster and smarter search, and about
-+180 Elo over 1.0 in our own tests.
-
-Then, at the end of November, a disk accident wiped the working folder: notes, training data and
-the teacher networks. The source of 2.0 was found again in an old download, the network was cut
-out of the released program, and the lost lab notes were pieced back together from old work logs.
-The lamp is lit again, and work on Lucerna 3.0 has begun.
-
 ## Features
 
 **Board and move generation**
