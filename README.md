@@ -7,9 +7,9 @@ All code and every network are original. The networks were trained on Lucerna's 
 self-play games, on positions from human games that Lucerna scored itself, and on the
 open Leela Chess Zero training data (see [Training data](#training-data)).
 
-**Website:** https://lucerna-chess.github.io/lucerna/
+### ⬇ [Download Lucerna 2.0](https://github.com/lucerna-chess/lucerna/releases/latest) · 🌐 [Website](https://lucerna-chess.github.io/lucerna/)
 
-**Downloads:** https://github.com/lucerna-chess/lucerna/releases (latest: 2.0)
+Lucerna 2.0 is the current version (released 15 Nov 2026). All releases: https://github.com/lucerna-chess/lucerna/releases
 
 This branch holds the 2.0 source. Built with the network in `nets/` it reproduces the released
 2.0 binaries exactly (`bench` = 947330 nodes); the engine reports itself as `Lucerna 2.0-dev`.
