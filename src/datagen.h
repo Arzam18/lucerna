@@ -5,13 +5,15 @@
 // One training position, 32 bytes. Pieces are listed in occupancy order
 // (lowest square first), one 4-bit piece code each. Score and result are
 // from White's point of view; result is 0 = black win, 1 = draw, 2 = white win.
+// move is the search's best move (always quiet); 0 in data made before 2026-11-03.
 struct PackedPos {
     uint64_t occ;
     uint8_t pieces[16];
     int16_t score;
     uint8_t result;
     uint8_t stm;
-    uint8_t pad[4];
+    uint16_t move;
+    uint8_t pad[2];
 };
 static_assert(sizeof(PackedPos) == 32);
 

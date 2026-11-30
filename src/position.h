@@ -42,6 +42,7 @@ public:
     mutable std::vector<Nnue::Accumulator> accStack;
     mutable std::vector<Nnue::AccDelta> accDelta;
     int accTop = 0;
+    Nnue::RefreshCache refreshCache;
     const Nnue::Accumulator& accumulator() const;
 
     bool set_fen(const std::string& fen);

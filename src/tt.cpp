@@ -2,6 +2,9 @@
 #include <atomic>
 #include <cstdlib>
 #include <cstring>
+#ifdef _WIN32
+#include <malloc.h>
+#endif
 
 TranspositionTable TT;
 
@@ -24,54 +27,86 @@ void save(uint64_t& v, uint64_t x) {
     std::atomic_ref<uint64_t>(v).store(x, std::memory_order_relaxed);
 }
 
+void* alloc_aligned(size_t bytes) {
+#ifdef _WIN32
+    return _aligned_malloc(bytes, 64);
+#else
+    return std::aligned_alloc(64, bytes);
+#endif
+}
+
+void free_aligned(void* p) {
+#ifdef _WIN32
+    _aligned_free(p);
+#else
+    std::free(p);
+#endif
+}
+
 } // namespace
 
-TranspositionTable::~TranspositionTable() { std::free(table); }
+TranspositionTable::~TranspositionTable() { free_aligned(table); }
 
 void TranspositionTable::resize(size_t mb) {
-    std::free(table);
-    count = mb * 1024 * 1024 / sizeof(Slot);
-    table = static_cast<Slot*>(std::malloc(count * sizeof(Slot)));
+    free_aligned(table);
+    count = mb * 1024 * 1024 / sizeof(Bucket);
+    table = static_cast<Bucket*>(alloc_aligned(count * sizeof(Bucket)));
     clear();
 }
 
 void TranspositionTable::clear() {
-    std::memset(table, 0, count * sizeof(Slot));
+    std::memset(static_cast<void*>(table), 0, count * sizeof(Bucket));
     generation = 0;
 }
 
 bool TranspositionTable::probe(Key key, TTEntry& out) const {
-    const Slot& s = table[index(key)];
-    uint64_t data = load(s.data);
-    if ((load(s.keyXor) ^ data) != key || data == 0) return false;
-    out.key = key;
-    out.move = Move(data & 0xFFFF);
-    out.score = int16_t(data >> 16);
-    out.eval = int16_t(data >> 32);
-    out.depth = uint8_t(data >> 48);
-    out.genBound = uint8_t(data >> 56);
-    return true;
+    for (const Slot& s : table[index(key)].slot) {
+        uint64_t data = load(s.data);
+        if ((load(s.keyXor) ^ data) != key || data == 0) continue;
+        out.key = key;
+        out.move = Move(data & 0xFFFF);
+        out.score = int16_t(data >> 16);
+        out.eval = int16_t(data >> 32);
+        out.depth = uint8_t(data >> 48);
+        out.genBound = uint8_t(data >> 56);
+        return true;
+    }
+    return false;
 }
 
-void TranspositionTable::store(Key key, Move move, int score, int eval, int depth, int bound, int ply) {
-    Slot& s = table[index(key)];
-    uint64_t old = load(s.data);
-    bool sameKey = (load(s.keyXor) ^ old) == key && old != 0;
+void TranspositionTable::store(Key key, Move move, int score, int eval, int depth, int bound, int ply, bool pv) {
+    Bucket& b = table[index(key)];
+    Slot* s = nullptr;
+    uint64_t old = 0;
+    bool sameKey = false;
+    int worst = 1 << 30;
+    for (Slot& c : b.slot) {
+        uint64_t d = load(c.data);
+        if (d != 0 && (load(c.keyXor) ^ d) == key) {
+            s = &c, old = d, sameKey = true;
+            break;
+        }
+        // Otherwise the least useful slot goes: an empty one, else the shallowest after 8 plies per search of age.
+        int age = ((generation - (uint8_t(d >> 56) & 0xF8)) & 0xFF) >> 3;
+        int value = d == 0 ? -(1 << 20) : int(uint8_t(d >> 48)) - 8 * age;
+        if (value < worst) worst = value, s = &c, old = d;
+    }
     int oldDepth = int(uint8_t(old >> 48));
-    bool oldGen = (uint8_t(old >> 56) & 0xFC) != generation;
+    bool oldGen = (uint8_t(old >> 56) & 0xF8) != generation;
     if (!sameKey || oldGen || bound == BOUND_EXACT || depth + 3 >= oldDepth) {
         if (move == NO_MOVE && sameKey) move = Move(old & 0xFFFF);
-        uint64_t data = pack(move, score_to_tt(score, ply), eval, depth < 0 ? 0 : depth, generation | bound);
-        save(s.data, data);
-        save(s.keyXor, key ^ data);
+        uint64_t data = pack(move, score_to_tt(score, ply), eval, depth < 0 ? 0 : depth, generation | (pv ? 4 : 0) | bound);
+        save(s->data, data);
+        save(s->keyXor, key ^ data);
     }
 }
 
 int TranspositionTable::hashfull() const {
     int used = 0;
-    for (size_t i = 0; i < 1000 && i < count; i++) {
-        uint64_t data = load(table[i].data);
-        if (data && (uint8_t(data >> 56) & 0xFC) == generation) used++;
-    }
+    for (size_t i = 0; i < 250 && i < count; i++)
+        for (const Slot& s : table[i].slot) {
+            uint64_t data = load(s.data);
+            if (data && (uint8_t(data >> 56) & 0xF8) == generation) used++;
+        }
     return used;
 }

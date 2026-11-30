@@ -249,6 +249,7 @@ void uci_loop() {
                       << "option name Threads type spin default 1 min 1 max " << MAX_THREADS << "\n"
                       << "option name Move Overhead type spin default 30 min 0 max 5000\n"
                       << "option name EvalFile type string default <embedded>\n"
+                      << (Nnue::active ? "" : "info string warning: no network loaded, using the hand-written evaluation\n")
                       << "uciok" << std::endl;
         } else if (cmd == "isready") {
             sync_print("readyok");
@@ -304,6 +305,41 @@ void uci_loop() {
             std::cout << "nnuecheck: " << checked << " positions, " << bad << " mismatches"
                       << (Nnue::active ? "" : " (no network loaded)") << std::endl;
             searcher.pos.set_fen(StartFen);
+        } else if (cmd == "pltest") {
+            // is_pseudo_legal against the generator on perft trees and random games, all 65536 move codes per node.
+            stop_search();
+            static const char* fens[] = {
+                "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+                "r3k2r/p1ppqpb1/bn2pnp1/3PN3/1p2P3/2N2Q1p/PPPBBPPP/R3K2R w KQkq - 0 1",
+                "8/2p5/3p4/KP5r/1R3p1k/8/4P1P1/8 w - - 0 1",
+                "r3k2r/Pppp1ppp/1b3nbN/nP6/BBP1P3/q4N2/Pp1P2PP/R2Q1RK1 w kq - 0 1",
+                "rnbq1k1r/pp1Pbppp/2p5/8/2B5/8/PPP1NnPP/RNBQK2R w KQ - 1 8",
+                "r4rk1/1pp1qppp/p1np1n2/2b1p1B1/2B1P1b1/P1NP1N2/1PP1QPPP/R4RK1 w - - 0 10",
+            };
+            uint64_t bad = 0, nodes = 0;
+            Position& pos = searcher.pos;
+            for (const char* f : fens) {
+                pos.set_fen(f);
+                bad += pseudo_legal_test(pos, 3, nodes);
+            }
+            uint64_t s = 777;
+            for (int game = 0; game < 60; game++) {
+                pos.set_fen(StartFen);
+                for (int ply = 0; ply < 160; ply++) {
+                    bad += pseudo_legal_test(pos, 1, nodes);
+                    MoveList list;
+                    generate_moves(pos, list, GEN_ALL);
+                    Move legal[MAX_MOVES];
+                    int n = 0;
+                    for (int i = 0; i < list.size; i++)
+                        if (pos.make_move(list.moves[i])) { pos.unmake_move(list.moves[i]); legal[n++] = list.moves[i]; }
+                    if (!n) break;
+                    s ^= s << 13; s ^= s >> 7; s ^= s << 17;
+                    pos.make_move(legal[s % n]);
+                }
+            }
+            std::cout << "pltest: " << nodes << " positions, " << bad << " disagreements" << std::endl;
+            pos.set_fen(StartFen);
         } else if (cmd == "genfens") {
             stop_search();
             cmd_genfens(is);

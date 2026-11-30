@@ -7,6 +7,8 @@ LIST.txt holds one tar file name per line. Converted data goes to D:/Lucerna/dat
 """
 import argparse
 import os
+import shutil
+import time
 import subprocess
 import sys
 import tarfile
@@ -64,6 +66,10 @@ def main():
                 jobs.append(pool.submit(convert, name))
                 continue
             if not os.path.exists(tar):
+                # leave room on D: (the Recycle Bin keeps old tars until it is emptied)
+                while shutil.disk_usage(EXT).free < 40e9:
+                    print("D: below 40 GB free, waiting", flush=True)
+                    time.sleep(600)
                 # the server refuses urllib's default client, so fetch with curl; resume and retry on dropped connections
                 subprocess.run(["curl", "-sS", "-f", "--retry", "10", "--retry-all-errors", "--retry-delay", "15", "-C", "-", "-o", tar + ".part", BASE + name], check=True)
                 os.replace(tar + ".part", tar)

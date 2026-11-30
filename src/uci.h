@@ -1,7 +1,7 @@
 #pragma once
 
 #define ENGINE_NAME "Lucerna"
-#define ENGINE_VERSION "1.0"
+#define ENGINE_VERSION "2.0-dev"
 #define ENGINE_AUTHOR "Tessera & Claude (Anthropic)"
 
 #include <string>

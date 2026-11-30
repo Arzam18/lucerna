@@ -154,7 +154,10 @@ bool Position::set_fen(const std::string& fen) {
     if (ep != NO_SQ) key ^= Zobrist::ep[file_of(ep)];
     if (side == BLACK) key ^= Zobrist::side;
     updateAcc = true;
-    if (Nnue::active) Nnue::refresh(accStack[0], board);
+    if (Nnue::active) {
+        Nnue::refresh(accStack[0], board);
+        refreshCache.reset(); // the network may have changed since the last position
+    }
     accDelta[0].computed = true;
     return true;
 }
@@ -279,6 +282,21 @@ bool Position::make_move(Move m) {
         unmake_move(m);
         return false;
     }
+
+    if (Nnue::active) {
+        Nnue::AccDelta& d = accDelta[accTop];
+        d.kings[WHITE] = king_sq(WHITE);
+        d.kings[BLACK] = king_sq(BLACK);
+        // A king move into another input bucket (or across the mirror line) changes
+        // every feature of that side's perspective: compute this ply now and rebuild
+        // that perspective from the board.
+        if (piece_type(pc) == KING && Nnue::king_key(us, from) != Nnue::king_key(us, to)) {
+            accumulator();
+            uint64_t bbs[12];
+            for (int p = 0; p < 12; p++) bbs[p] = pieces(piece_color(p), piece_type(p));
+            Nnue::refresh_cached(accStack[accTop], refreshCache, bbs, us, to);
+        }
+    }
     return true;
 }
 
@@ -317,7 +335,11 @@ void Position::unmake_move(Move m) {
 void Position::make_null() {
     history.push_back({key, castling, ep, halfmove, pliesFromNull, NO_PIECE});
     keyHistory.push_back(key);
-    if (Nnue::active) push_acc();
+    if (Nnue::active) {
+        push_acc();
+        accDelta[accTop].kings[WHITE] = king_sq(WHITE);
+        accDelta[accTop].kings[BLACK] = king_sq(BLACK);
+    }
     if (ep != NO_SQ) {
         key ^= Zobrist::ep[file_of(ep)];
         ep = NO_SQ;

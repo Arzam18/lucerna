@@ -3,11 +3,16 @@
 # Lucerna
 
 Lucerna (Latin for "lamp") is a UCI chess engine written from scratch in C++20.
-All code and every network are original. The 1.0 network was trained on Lucerna's own
+All code and every network are original. The networks were trained on Lucerna's own
 self-play games, on positions from human games that Lucerna scored itself, and on the
 open Leela Chess Zero training data (see [Training data](#training-data)).
 
-**Website and downloads:** https://lucerna-chess.github.io/lucerna/
+**Website:** https://lucerna-chess.github.io/lucerna/
+
+**Downloads:** https://github.com/lucerna-chess/lucerna/releases (latest: 2.0)
+
+This branch holds the 2.0 source. Built with the network in `nets/` it reproduces the released
+2.0 binaries exactly (`bench` = 947330 nodes); the engine reports itself as `Lucerna 2.0-dev`.
 
 ## Features
 
@@ -21,13 +26,16 @@ open Leela Chess Zero training data (see [Training data](#training-data)).
 - Pruning: null move, reverse futility, razoring, late move pruning, futility, SEE pruning
 - Late move reductions, internal iterative reductions, check extension
 - Singular extensions with double and negative extensions and multi-cut
-- Move ordering: TT move, MVV/LVA with capture history, killers, counter moves,
-  butterfly history and 1-/2-ply continuation history
+- Staged move generation (TT move first, then captures and quiets generated on demand)
+- Move ordering: MVV/LVA with capture history, threat-aware butterfly history (moves that escape
+  an attack are ranked up) and 1-/2-ply continuation history
+- Transposition table with 4 entries per bucket and a PV flag (ttPv)
 - Quiescence search with SEE filtering
 - Time management that adapts to best-move stability and node distribution
 
 **Evaluation**
-- NNUE: (768 → 512) × 2 perspectives, SCReLU activation, 8 output buckets chosen by piece count
+- NNUE: 4 king buckets (by the own king's rank, mirrored for files e–h) × 768 inputs → 768 hidden,
+  × 2 perspectives, SCReLU activation, 8 output buckets chosen by piece count
 - Incrementally updated, lazily computed accumulators; AVX2 output layer
 - The network is embedded in the binary
 
@@ -67,10 +75,15 @@ Extra commands: `bench [depth]`, `d` (show board), `eval`, `go perft N`.
 3. A network is trained (PyTorch, cosine learning rate) and kept only if it beats the
    previous best in a match. Tools for data generation, conversion, training and testing
    are in `tools/`.
+4. From 2.0 on, large 3072-wide "teacher" networks (`tools/teacher.py`) are trained first and
+   relabel the training positions; the 2.0 network (768 hidden, 320 epochs)
+   learns the average of three teachers' scores.
 
 ## Training data
 
-The 1.0 network (`nets/default.nnue`, 80 epochs) was trained on about 270 million positions:
+The 2.0 network (`nets/default.nnue`) was trained on the same kinds of data, extended with later
+self-play generations (7–13) and more Leela Chess Zero test80 files, about 1.9 billion positions in
+all, scored by the teachers. The 1.0 network (80 epochs) was trained on about 270 million positions:
 
 | Source | Positions | Scores from |
 |---|---|---|

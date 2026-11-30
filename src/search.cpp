@@ -14,6 +14,7 @@ namespace {
 
 int LMRTable[64][MAX_MOVES];
 constexpr int HISTORY_MAX = 16384;
+constexpr int THREAT_ESCAPE = 8192; // ordering bonus for saving a piece from a cheaper attacker
 
 constexpr int SCORE_TT = 30'000'000;
 constexpr int SCORE_GOOD_NOISY = 20'000'000;
@@ -21,6 +22,10 @@ constexpr int SCORE_KILLER1 = 15'000'000;
 constexpr int SCORE_KILLER2 = 14'000'000;
 constexpr int SCORE_COUNTER = 13'000'000;
 constexpr int SCORE_BAD_NOISY = -20'000'000;
+constexpr int SCORE_LOSING = -2'000'000'000; // qsearch: a capture that failed its SEE test
+constexpr int SCORE_UNDERPROMO = SCORE_BAD_NOISY - 1'000'000; // plus the captured piece's value
+
+constexpr bool is_underpromo(Move m) { return is_promo(m) && promo_type(m) != QUEEN; }
 
 void pick_move(MoveList& list, int start) {
     int best = start;
@@ -98,10 +103,27 @@ void Searcher::clear_history() {
     std::memset(contHist, 0, sizeof(contHist));
 }
 
-// Butterfly history plus continuation history for the moves one and two plies back.
+void Searcher::compute_threats(int ply) {
+    int them = pos.side ^ 1;
+    Bitboard occ = pos.occupied();
+    Threats& t = threats[ply];
+    t.byPawn = 0;
+    for (Bitboard b = pos.pieces(them, PAWN); b; b &= b - 1) t.byPawn |= PawnAttacks[them][lsb(b)];
+    t.byMinor = t.byPawn;
+    for (Bitboard b = pos.pieces(them, KNIGHT); b; b &= b - 1) t.byMinor |= KnightAttacks[lsb(b)];
+    for (Bitboard b = pos.pieces(them, BISHOP); b; b &= b - 1) t.byMinor |= bishop_attacks(lsb(b), occ);
+    t.byRook = t.byMinor;
+    for (Bitboard b = pos.pieces(them, ROOK); b; b &= b - 1) t.byRook |= rook_attacks(lsb(b), occ);
+    t.all = t.byRook | KingAttacks[pos.king_sq(them)];
+    for (Bitboard b = pos.pieces(them, QUEEN); b; b &= b - 1) t.all |= queen_attacks(lsb(b), occ);
+}
+
+// Butterfly history (split by whether the from and to squares are attacked) plus continuation
+// history for the moves one and two plies back.
 int Searcher::quiet_score(Move m, int pc, int ply) const {
-    int to = to_sq(m);
-    int s = history[pos.side][from_sq(m)][to];
+    int from = from_sq(m), to = to_sq(m);
+    Bitboard att = threats[ply].all;
+    int s = history[pos.side][bool(att & sq_bb(from))][bool(att & sq_bb(to))][from][to];
     if (ply >= 1 && moveStack[ply - 1] != NO_MOVE)
         s += contHist[pieceStack[ply - 1]][to_sq(moveStack[ply - 1])][pc][to];
     if (ply >= 2 && moveStack[ply - 2] != NO_MOVE)
@@ -139,7 +161,32 @@ void Searcher::setup_time(const SearchLimits& limits) {
     softLimit = std::max<int64_t>(1, std::min(softLimit, hardLimit));
 }
 
-void Searcher::score_moves(MoveList& list, Move ttMove, int ply) {
+// Order of a capture or queen promotion by the value it wins, refined by capture history (without the SEE test).
+int Searcher::noisy_key(Move m) const {
+    int victimType = is_capture(m) ? piece_type(pos.captured_piece(m)) : PAWN;
+    int victim = is_capture(m) ? SeeValue[victimType] : 0;
+    int promo = is_promo(m) ? SeeValue[QUEEN] : 0;
+    return (victim + promo) * 16 + captureHist[pos.board[from_sq(m)]][to_sq(m)][victimType] / 8;
+}
+
+// Order of a quiet move: its history, plus a bonus for taking a piece out of reach of a cheaper attacker.
+int Searcher::quiet_order(Move m, int ply) const {
+    const Threats& th = threats[ply];
+    int pc = pos.board[from_sq(m)], pt = piece_type(pc);
+    int s = quiet_score(m, pc, ply);
+    // Squares where this piece can be taken by something cheaper.
+    Bitboard danger = pt == QUEEN ? th.byRook : pt == ROOK ? th.byMinor
+                    : (pt == KNIGHT || pt == BISHOP) ? th.byPawn : 0;
+    bool fromDanger = danger & sq_bb(from_sq(m)), toDanger = danger & sq_bb(to_sq(m));
+    if (fromDanger && !toDanger) s += THREAT_ESCAPE;
+    else if (toDanger && !fromDanger) s -= THREAT_ESCAPE;
+    return s;
+}
+
+// Scores a whole list at once (qsearch). The threat map is only read for quiet moves; qsearch outside check
+// has none, so it skips the map.
+void Searcher::score_moves(MoveList& list, Move ttMove, int ply, bool threatsNeeded) {
+    if (threatsNeeded) compute_threats(ply);
     Move counter = NO_MOVE;
     if (ply > 0 && moveStack[ply - 1] != NO_MOVE)
         counter = counterMoves[pieceStack[ply - 1]][to_sq(moveStack[ply - 1])];
@@ -147,28 +194,20 @@ void Searcher::score_moves(MoveList& list, Move ttMove, int ply) {
     for (int i = 0; i < list.size; i++) {
         Move m = list.moves[i];
         int& s = list.scores[i];
-        if (m == ttMove) {
+        if (m == ttMove)
             s = SCORE_TT;
-        } else if (!is_quiet(m)) {
-            int victimType = is_capture(m) ? piece_type(pos.captured_piece(m)) : PAWN;
-            int victim = is_capture(m) ? SeeValue[victimType] : 0;
-            int pc = pos.board[from_sq(m)];
-            if (is_promo(m) && promo_type(m) != QUEEN)
-                s = SCORE_BAD_NOISY - 1'000'000 + victim;
-            else {
-                int promo = is_promo(m) ? SeeValue[QUEEN] : 0;
-                s = (see_ge(pos, m, 0) ? SCORE_GOOD_NOISY : SCORE_BAD_NOISY) + (victim + promo) * 16
-                  + captureHist[pc][to_sq(m)][victimType] / 8;
-            }
-        } else if (m == killers[ply][0]) {
+        else if (is_underpromo(m))
+            s = SCORE_UNDERPROMO + (is_capture(m) ? SeeValue[piece_type(pos.captured_piece(m))] : 0);
+        else if (!is_quiet(m))
+            s = (see_ge(pos, m, 0) ? SCORE_GOOD_NOISY : SCORE_BAD_NOISY) + noisy_key(m);
+        else if (m == killers[ply][0])
             s = SCORE_KILLER1;
-        } else if (m == killers[ply][1]) {
+        else if (m == killers[ply][1])
             s = SCORE_KILLER2;
-        } else if (m == counter) {
+        else if (m == counter)
             s = SCORE_COUNTER;
-        } else {
-            s = quiet_score(m, pos.board[from_sq(m)], ply);
-        }
+        else
+            s = quiet_order(m, ply);
     }
 }
 
@@ -191,6 +230,13 @@ void gravity(T& h, int bonus) {
 }
 }
 
+void Searcher::update_cont_hist(int pc, int to, int ply, int bonus) {
+    if (ply >= 1 && moveStack[ply - 1] != NO_MOVE)
+        gravity(contHist[pieceStack[ply - 1]][to_sq(moveStack[ply - 1])][pc][to], bonus);
+    if (ply >= 2 && moveStack[ply - 2] != NO_MOVE)
+        gravity(contHist[pieceStack[ply - 2]][to_sq(moveStack[ply - 2])][pc][to], bonus);
+}
+
 // Called at a beta cutoff, before the cutoff move is added to the tried lists.
 void Searcher::update_history(Move best, const Move* quiets, int quietCount, const Move* noisies, int noisyCount,
                               int depth, int ply) {
@@ -198,12 +244,10 @@ void Searcher::update_history(Move best, const Move* quiets, int quietCount, con
     int bonus = std::min(150 * depth, 1500);
 
     auto update_quiet = [&](Move m, int b) {
-        int pc = pos.board[from_sq(m)], to = to_sq(m);
-        gravity(history[us][from_sq(m)][to], b);
-        if (ply >= 1 && moveStack[ply - 1] != NO_MOVE)
-            gravity(contHist[pieceStack[ply - 1]][to_sq(moveStack[ply - 1])][pc][to], b);
-        if (ply >= 2 && moveStack[ply - 2] != NO_MOVE)
-            gravity(contHist[pieceStack[ply - 2]][to_sq(moveStack[ply - 2])][pc][to], b);
+        int pc = pos.board[from_sq(m)], from = from_sq(m), to = to_sq(m);
+        Bitboard att = threats[ply].all;
+        gravity(history[us][bool(att & sq_bb(from))][bool(att & sq_bb(to))][from][to], b);
+        update_cont_hist(pc, to, ply, b);
     };
     auto update_noisy = [&](Move m, int b) {
         int victimType = is_capture(m) ? piece_type(pos.captured_piece(m)) : PAWN;
@@ -234,7 +278,11 @@ int Searcher::qsearch(int alpha, int beta, int ply) {
 
     bool inCheck = pos.in_check();
     if (ply >= MAX_PLY) return inCheck ? 0 : evaluate(pos);
-    if ((pos.halfmove >= 100 && !(inCheck && !has_legal_move(pos))) || pos.insufficient_material()) return 0;
+    // negamax hands depth-0 nodes to qsearch before its own repetition test, so a quiet move that repeats a
+    // position at the horizon is caught here.
+    if ((pos.halfmove >= 100 && !(inCheck && !has_legal_move(pos))) || pos.insufficient_material()
+        || pos.is_repetition(ply))
+        return 0;
 
     TTEntry tte;
     bool ttHit = tt->probe(pos.key, tte);
@@ -263,17 +311,40 @@ int Searcher::qsearch(int alpha, int beta, int ply) {
 
     MoveList list;
     generate_moves(pos, list, inCheck ? GEN_ALL : GEN_NOISY);
-    score_moves(list, ttMove, ply);
+    if (inCheck)
+        score_moves(list, ttMove, ply, true);
+    else
+        for (int i = 0; i < list.size; i++) list.scores[i] = list.moves[i] == ttMove ? SCORE_TT : noisy_key(list.moves[i]);
 
     Move bestMove = NO_MOVE;
     int legal = 0;
     for (int i = 0; i < list.size; i++) {
-        pick_move(list, i);
+        if (inCheck) {
+            pick_move(list, i);
+        } else {
+            // Captures go by value; each is SEE-tested only when it is reached, and a losing one is set aside
+            // without moving the others, so the captures searched and their order are those of scoring them all
+            // first. Losing captures are never searched here.
+            int best;
+            for (;;) {
+                best = i;
+                for (int j = i + 1; j < list.size; j++)
+                    if (list.scores[j] > list.scores[best]) best = j;
+                if (list.scores[best] == SCORE_LOSING || list.scores[best] == SCORE_TT
+                    || see_ge(pos, list.moves[best], 0))
+                    break;
+                list.scores[best] = SCORE_LOSING;
+            }
+            if (list.scores[best] == SCORE_LOSING) break;
+            std::swap(list.moves[i], list.moves[best]);
+            std::swap(list.scores[i], list.scores[best]);
+            if (list.scores[i] == SCORE_TT && !see_ge(pos, list.moves[i], 0)) continue;
+        }
         Move m = list.moves[i];
-        if (!inCheck && !see_ge(pos, m, 0)) continue;
 
         int pc = pos.board[from_sq(m)];
         if (!pos.make_move(m)) continue;
+        tt->prefetch(pos.key);
         legal++;
         moveStack[ply] = m;
         pieceStack[ply] = pc;
@@ -324,6 +395,7 @@ int Searcher::negamax(int alpha, int beta, int depth, int ply, bool cutNode) {
     bool ttHit = tt->probe(pos.key, tte);
     Move ttMove = ttHit ? tte.move : NO_MOVE;
     int ttScore = ttHit ? score_from_tt(tte.score, ply) : SCORE_NONE;
+    bool ttPv = pvNode || (ttHit && tte.pv()); // on the PV now or when this entry was stored
     if (!pvNode && !excludedMove && ttHit && tte.depth >= depth) {
         int b = tte.bound();
         if (b == BOUND_EXACT || (b == BOUND_LOWER && ttScore >= beta) || (b == BOUND_UPPER && ttScore <= alpha))
@@ -345,7 +417,7 @@ int Searcher::negamax(int alpha, int beta, int depth, int ply, bool cutNode) {
 
     if (!pvNode && !inCheck && !excludedMove) {
         // Reverse futility pruning
-        if (depth <= 8 && eval < MATE_BOUND && eval - 80 * (depth - improving) >= beta)
+        if (!ttPv && depth <= 8 && eval < MATE_BOUND && eval - 80 * (depth - improving) >= beta)
             return eval;
 
         // Razoring
@@ -360,7 +432,9 @@ int Searcher::negamax(int alpha, int beta, int depth, int ply, bool cutNode) {
             int R = 3 + depth / 3 + std::min((eval - beta) / 200, 3);
             moveStack[ply] = NO_MOVE;
             pieceStack[ply] = NO_PIECE;
+            doubleExts[ply + 1] = doubleExts[ply]; // else the null-move subtree reads another line's count
             pos.make_null();
+            tt->prefetch(pos.key);
             int s = -negamax(-beta, -beta + 1, depth - R, ply + 1, !cutNode);
             pos.unmake_null();
             if (stopFlag) return 0;
@@ -371,10 +445,6 @@ int Searcher::negamax(int alpha, int beta, int depth, int ply, bool cutNode) {
     // Internal iterative reduction
     if (depth >= 4 && ttMove == NO_MOVE && !excludedMove && (pvNode || cutNode)) depth--;
 
-    MoveList list;
-    generate_moves(pos, list, GEN_ALL);
-    score_moves(list, ttMove, ply);
-
     Move quiets[64], noisies[32];
     int quietCount = 0, noisyCount = 0;
     int bestScore = -INF;
@@ -382,9 +452,122 @@ int Searcher::negamax(int alpha, int beta, int depth, int ply, bool cutNode) {
     int legal = 0;
     bool skipQuiets = false;
 
-    for (int i = 0; i < list.size; i++) {
-        pick_move(list, i);
-        Move m = list.moves[i];
+    // Moves come in stages, so a cutoff skips the work for the moves after it: the TT move; captures and queen
+    // promotions by the value they win, each SEE-tested when reached (losing ones wait); the killers and the
+    // counter move; the other quiet moves by history; then the losing captures and the underpromotions. Once
+    // skipQuiets is set the quiet moves are not generated at all.
+    compute_threats(ply);
+    bool ttValid = ttMove != NO_MOVE && ttMove != excludedMove && is_pseudo_legal(pos, ttMove);
+    Move counter = ply > 0 && moveStack[ply - 1] != NO_MOVE
+                 ? counterMoves[pieceStack[ply - 1]][to_sq(moveStack[ply - 1])] : NO_MOVE;
+    const Move refutations[3] = {killers[ply][0], killers[ply][1], counter};
+    enum { TT_MOVE, GEN_NOISY_MOVES, GOOD_NOISY, REFUTATIONS, GEN_QUIET_MOVES, QUIET, BAD_NOISY, UNDERPROMOS, DONE };
+    MoveList list;
+    int stage = TT_MOVE, cur = 0, noisyEnd = 0, scan = 0, badScan = 0;
+    auto next_move = [&](Move& m, int& s) {
+        for (;;) {
+            switch (stage) {
+            case TT_MOVE:
+                stage = GEN_NOISY_MOVES;
+                if (ttValid) {
+                    m = ttMove;
+                    s = SCORE_TT;
+                    return true;
+                }
+                continue;
+            case GEN_NOISY_MOVES: {
+                generate_moves(pos, list, GEN_NOISY);
+                int n = 0;
+                for (int i = 0; i < list.size; i++)
+                    if (list.moves[i] != ttMove) {
+                        list.moves[n] = list.moves[i];
+                        list.scores[n++] = noisy_key(list.moves[i]);
+                    }
+                list.size = noisyEnd = n;
+                stage = GOOD_NOISY;
+                continue;
+            }
+            case GOOD_NOISY:
+                while (cur < noisyEnd) {
+                    pick_move(list, cur);
+                    m = list.moves[cur];
+                    bool good = see_ge(pos, m, 0);
+                    s = list.scores[cur] += good ? SCORE_GOOD_NOISY : SCORE_BAD_NOISY;
+                    cur++;
+                    if (good) return true;
+                }
+                stage = REFUTATIONS;
+                continue;
+            case REFUTATIONS:
+                while (!skipQuiets && scan < 3) {
+                    int k = scan++;
+                    Move r = refutations[k];
+                    if (r == NO_MOVE || r == ttMove || (k > 0 && r == refutations[0]) || (k > 1 && r == refutations[1])
+                        || !is_pseudo_legal(pos, r))
+                        continue;
+                    m = r;
+                    s = k == 0 ? SCORE_KILLER1 : k == 1 ? SCORE_KILLER2 : SCORE_COUNTER;
+                    return true;
+                }
+                stage = skipQuiets ? BAD_NOISY : GEN_QUIET_MOVES;
+                continue;
+            case GEN_QUIET_MOVES: {
+                generate_moves(pos, list, GEN_QUIET);
+                int n = noisyEnd;
+                for (int i = noisyEnd; i < list.size; i++) {
+                    Move q = list.moves[i];
+                    if (q == ttMove || q == refutations[0] || q == refutations[1] || q == refutations[2]) continue;
+                    list.moves[n] = q;
+                    list.scores[n++] = is_underpromo(q)
+                        ? SCORE_UNDERPROMO + (is_capture(q) ? SeeValue[piece_type(pos.captured_piece(q))] : 0)
+                        : quiet_order(q, ply);
+                }
+                list.size = n;
+                stage = QUIET;
+                continue;
+            }
+            case QUIET:
+                while (!skipQuiets && cur < list.size) {
+                    pick_move(list, cur);
+                    if (list.scores[cur] < SCORE_BAD_NOISY) break; // only underpromotions are left
+                    m = list.moves[cur];
+                    s = list.scores[cur++];
+                    return true;
+                }
+                stage = BAD_NOISY;
+                continue;
+            case BAD_NOISY:
+                while (badScan < noisyEnd) {
+                    int i = badScan++;
+                    if (list.scores[i] < 0) {
+                        m = list.moves[i];
+                        s = list.scores[i];
+                        return true;
+                    }
+                }
+                stage = UNDERPROMOS;
+                continue;
+            case UNDERPROMOS:
+                // Quiet moves left over after skipQuiets are passed by; only underpromotions remain to be tried.
+                while (cur < list.size) {
+                    int i = cur++;
+                    if (list.scores[i] < SCORE_BAD_NOISY) {
+                        m = list.moves[i];
+                        s = list.scores[i];
+                        return true;
+                    }
+                }
+                stage = DONE;
+                continue;
+            default:
+                return false;
+            }
+        }
+    };
+
+    Move m;
+    int moveScore;
+    while (next_move(m, moveScore)) {
         if (m == excludedMove) continue;
         bool quiet = is_quiet(m);
         if (quiet && skipQuiets) continue;
@@ -397,7 +580,9 @@ int Searcher::negamax(int alpha, int beta, int depth, int ply, bool cutNode) {
                 if (!inCheck && depth <= 8 && eval + 100 + 100 * depth <= alpha) { skipQuiets = true; continue; }
                 if (depth <= 8 && !see_ge(pos, m, -60 * depth)) continue;
             } else {
-                if (depth <= 6 && !see_ge(pos, m, -100 * depth)) continue;
+                // A capture from the winning-capture stage already passed SEE >= 0, so it passes this test too.
+                bool provenGood = moveScore >= SCORE_GOOD_NOISY - 1'000'000 && moveScore < SCORE_TT;
+                if (depth <= 6 && !provenGood && !see_ge(pos, m, -100 * depth)) continue;
             }
         }
 
@@ -421,6 +606,7 @@ int Searcher::negamax(int alpha, int beta, int depth, int ply, bool cutNode) {
         int pc = pos.board[from_sq(m)];
         int hist = quiet ? quiet_score(m, pc, ply) : 0;
         if (!pos.make_move(m)) continue;
+        tt->prefetch(pos.key);
         uint64_t nodesBefore = nodes;
         legal++;
         moveStack[ply] = m;
@@ -439,20 +625,31 @@ int Searcher::negamax(int alpha, int beta, int depth, int ply, bool cutNode) {
                 if (quiet) {
                     r = LMRTable[std::min(depth, 63)][std::min(legal, MAX_MOVES - 1)];
                     r += !pvNode;
+                    r -= ttPv && !pvNode;
                     r += cutNode;
                     r += !improving;
                     r -= givesCheck;
                     r -= (m == killers[ply][0] || m == killers[ply][1]);
                     r -= hist / 10000;
-                } else if (list.scores[i] < 0) {
+                } else if (moveScore < 0) {
                     r = 1;
                 }
                 r = std::clamp(r, 0, newDepth - 1);
             }
 
             score = -negamax(-alpha - 1, -alpha, newDepth - r, ply + 1, true);
-            if (score > alpha && r > 0)
-                score = -negamax(-alpha - 1, -alpha, newDepth, ply + 1, !cutNode);
+            if (score > alpha && r > 0) {
+                // The reduced search beat alpha. Verify at full depth, one ply deeper when it beat the
+                // best score so far by a wide margin and one ply shallower when it only just did.
+                int reduced = newDepth - r;
+                newDepth += (score > bestScore + 40 + 2 * newDepth) - (score < bestScore + 10);
+                if (newDepth > reduced) score = -negamax(-alpha - 1, -alpha, newDepth, ply + 1, !cutNode);
+                // Teach the continuation history whether the verified move held up.
+                if (quiet && (score <= alpha || score >= beta)) {
+                    int b = std::min(150 * newDepth, 1500);
+                    update_cont_hist(pc, to_sq(m), ply, score >= beta ? b : -b);
+                }
+            }
             if (score > alpha && score < beta)
                 score = -negamax(-beta, -alpha, newDepth, ply + 1, false);
         }
@@ -467,6 +664,7 @@ int Searcher::negamax(int alpha, int beta, int depth, int ply, bool cutNode) {
                 alpha = score;
                 bestMove = m;
                 pvTable[ply][ply] = m;
+                if (root) iterBest = m;
                 for (int j = ply + 1; j < pvLength[ply + 1]; j++) pvTable[ply][j] = pvTable[ply + 1][j];
                 pvLength[ply] = std::max(pvLength[ply + 1], ply + 1);
                 if (alpha >= beta) {
@@ -483,7 +681,7 @@ int Searcher::negamax(int alpha, int beta, int depth, int ply, bool cutNode) {
 
     if (!excludedMove) {
         int bound = bestScore >= beta ? BOUND_LOWER : (pvNode && bestMove != NO_MOVE) ? BOUND_EXACT : BOUND_UPPER;
-        tt->store(pos.key, bestMove, bestScore, rawEval, depth, bound, ply);
+        tt->store(pos.key, bestMove, bestScore, rawEval, depth, bound, ply, ttPv);
     }
     return bestScore;
 }
@@ -553,6 +751,7 @@ SearchResult Searcher::go(const SearchLimits& limits) {
     int stability = 0;
     for (rootDepth = 1; rootDepth <= maxDepth; rootDepth++) {
         seldepth = 0;
+        iterBest = NO_MOVE;
         int delta = 25;
         int alpha = -INF, beta = INF;
         if (rootDepth >= 5 && std::abs(score) < 1000) {
@@ -573,7 +772,12 @@ SearchResult Searcher::go(const SearchLimits& limits) {
             }
             delta += delta / 2;
         }
-        if (stopFlag) break;
+        if (stopFlag) {
+            // The unfinished iteration still counts where a root move was searched to the end and beat the
+            // window: that move is at least as good as the window says, and better informed than last iteration's.
+            if (iterBest != NO_MOVE) result.bestMove = iterBest;
+            break;
+        }
 
         result.bestMove = pvTable[0][0];
         result.score = score;

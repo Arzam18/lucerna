@@ -50,12 +50,17 @@ private:
     int rootDepth = 0;
 
     Move killers[MAX_PLY][2];
-    int history[2][64][64];
+    int history[2][2][2][64][64];         // [side][from attacked][to attacked][from][to]
+    // Squares the opponent attacks at each ply, split by the cheapest attacker class,
+    // computed when the node's moves are scored.
+    struct Threats { Bitboard byPawn, byMinor, byRook, all; };
+    Threats threats[MAX_PLY + 4];
     Move counterMoves[12][64];
     int16_t captureHist[12][64][6];       // [moving piece][to][captured type]
     int16_t contHist[12][64][12][64];     // [previous piece][previous to][piece][to]
     int staticEval[MAX_PLY + 4];
     Move excluded[MAX_PLY + 4];           // move skipped by a singular-extension search at this ply
+    Move iterBest = NO_MOVE;              // root move that last raised alpha in the current iteration
     int doubleExts[MAX_PLY + 4];          // double extensions already made on the path to this ply
     Move moveStack[MAX_PLY + 4];
     int pieceStack[MAX_PLY + 4];
@@ -68,10 +73,14 @@ private:
     void setup_time(const SearchLimits& limits);
     int negamax(int alpha, int beta, int depth, int ply, bool cutNode);
     int qsearch(int alpha, int beta, int ply);
-    void score_moves(MoveList& list, Move ttMove, int ply);
+    void score_moves(MoveList& list, Move ttMove, int ply, bool threatsNeeded = true);
+    int noisy_key(Move m) const;
+    int quiet_order(Move m, int ply) const;
+    void compute_threats(int ply);
     int quiet_score(Move m, int pc, int ply) const;
     void update_history(Move best, const Move* quiets, int quietCount, const Move* noisies, int noisyCount,
                         int depth, int ply);
+    void update_cont_hist(int pc, int to, int ply, int bonus);
     void print_info(int depth, int score);
 };
 

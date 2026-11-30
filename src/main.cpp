@@ -1,3 +1,4 @@
+#include <iostream>
 #include <string>
 #include "bitboard.h"
 #include "datagen.h"
@@ -12,7 +13,10 @@ int main(int argc, char** argv) {
     Zobrist::init();
     init_eval();
     init_search();
-    Nnue::load_embedded();
+    // A build without a matching embedded net falls back to the hand-written eval; say so loudly.
+    if (!Nnue::load_embedded())
+        std::cerr << "warning: no embedded network loaded (built without EVALFILE or the net has the wrong size); "
+                     "using the hand-written evaluation\n";
     TT.resize(16);
 
     if (argc > 1 && std::string(argv[1]) == "bench") {

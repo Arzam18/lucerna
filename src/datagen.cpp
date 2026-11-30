@@ -121,8 +121,10 @@ void worker(int id, const DatagenConfig& cfg, uint64_t target) {
                 break;
             }
 
-            if (!pos.in_check() && is_quiet(r.bestMove))
+            if (!pos.in_check() && is_quiet(r.bestMove)) {
                 buf.push_back(pack(pos, whiteScore));
+                buf.back().move = r.bestMove;
+            }
 
             pos.make_move(r.bestMove);
             ply++;
@@ -188,6 +190,7 @@ void rescore_worker(int id, const RescoreConfig& cfg) {
 
         PackedPos p = pack(pos, pos.side == WHITE ? r.score : -r.score);
         p.result = uint8_t(result);
+        p.move = r.bestMove;
         buf.push_back(p);
         if (buf.size() >= 4096) {
             std::fwrite(buf.data(), sizeof(PackedPos), buf.size(), out);
