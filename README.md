@@ -45,7 +45,7 @@ Every idea got a number, a reason, a test decided in advance, and a result. A fe
 **Kept**
 - **Teachers and students.** Large 3072-wide networks that never run in the engine are trained
   first; they rescore the training positions, and the small engine network learns from them.
-  The first student taught this way gained about +21 Elo over the same network trained directly.
+  An early student taught this way gained about +21 Elo over the previous best network.
 - **Three teachers, one label.** The 2.0 training positions carry the average of three teachers'
   scores, so their separate mistakes partly cancel.
 - **A one-multiply output layer, exactly.** The squared activation `v²` (up to 65025) does not fit
