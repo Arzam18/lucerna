@@ -2,6 +2,8 @@
 
 # Lucerna
 
+**Website: [lucerna-chess.github.io/lucerna](https://lucerna-chess.github.io/lucerna/)** · [Downloads](https://github.com/lucerna-chess/lucerna/releases)
+
 Lucerna is a UCI chess engine written from scratch in C++20. The name is Latin for "lamp". The
 code is written for this project and the networks are trained by us. Much of the training data
 comes from Leela Chess Zero; the rest is Lucerna's own self-play and rescored Lichess games
