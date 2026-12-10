@@ -14,20 +14,18 @@
 - AArch64 NEON signed-int16 accumulator add/subtract, move, delta, refresh, and cache-update loops.
 - AArch64 NEON SCReLU output calculation. It reconstructs each original signed-int16 weight from the existing `lo`/`hi` split and multiplies widened int32 activations by signed int32 weights into int64 lanes. This avoids relying on the narrower `hi` bounds used by the AVX2 fast path.
 - Existing AVX2 code and scalar fallback remain available.
-- Android engine-created threads use pthread attributes and a 4 MiB stack. Desktop retains `std::thread` via the `EngineThread` alias.
+- Android and desktop worker threads use standard `std::thread`; no custom stack-size override is applied.
 - Android NDK r27c, API 24, Bionic, ARMv8-A NEON build with 16 KiB ELF segment alignment checks.
 
 ## Local checks performed
 
-- GCC 14 desktop build completed.
-- Desktop UCI handshake passed.
+- GCC 14.2 host build completed without compiler errors.
+- Clang 17 host build completed without compiler errors.
+- UCI handshake passed with both host builds.
 - Start-position perft depth 4 returned 197,281 nodes.
-- Recompiled the complete project with `__ANDROID__` defined on the host to compile the Android pthread wrapper branch.
-- Android pthread-branch UCI depth-5 search completed and returned `bestmove`.
-- Android pthread-branch two-thread depth-6 search completed and returned `bestmove`.
-- Compiler stack-usage audit: largest recursive search frame 2,064 bytes; conservative estimate 804,992 bytes including 512 KiB allowance, against the 4 MiB configured worker stack.
-- An isolated AArch64 Clang 17 probe compiled the NEON widening multiply/accumulate kernel and emitted `SMLAL` instructions for ARMv8-A SIMD.
-- Workflow YAML parsed successfully.
+- Clang four-thread depth-10 UCI search completed and returned `bestmove`.
+- Confirmed Android worker creation now uses standard `std::thread`; no explicit stack-size setting remains in the source or workflow.
+- The workflow YAML parsed successfully, and `scripts/build-android-arm64.sh` passed `bash -n`.
 
 ## Not yet verified
 
@@ -42,3 +40,9 @@ For `HIDDEN=768`, the current packed NNUE layout requires exactly 4,744,736 byte
 `2 * (3072 * 768 + 768 + 8 * 2 * 768) + 4 * 8`
 
 The Android build script rejects a present network with a different serialized size rather than embedding a mismatched file.
+
+## Compiler compatibility follow-up
+
+- Transposition-table slot reads and writes use `__atomic_load_n` / `__atomic_store_n` with relaxed ordering, matching the previous `std::atomic_ref` ordering.
+- The 64-byte-aligned table allocation uses `posix_memalign` on POSIX platforms, including Android Bionic, and `_aligned_malloc` on Windows.
+- A full Android NDK r27c build is still required to verify the final target toolchain and ELF artifact.

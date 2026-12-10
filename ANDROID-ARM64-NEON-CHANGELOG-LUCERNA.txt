@@ -3,9 +3,14 @@ Lucerna Android ARM64 NEON port
 - Added an AArch64 NEON backend for signed-int16 NNUE accumulator updates.
 - Added an AArch64 NEON SCReLU output kernel using widened signed products and int64 accumulation.
 - Preserved the existing x86 AVX2 implementation and generic scalar fallback.
-- Added EngineThread: Android-created search/helper/datagen workers use 4 MiB pthread stacks; desktop continues to alias std::thread.
-- Added a compiler-generated recursive-search stack audit.
+- Uses standard std::thread for search/helper/datagen workers on Android and desktop; no custom worker-thread stack-size override is applied.
 - Added an Android NDK r27c / API 24 Bionic build script and GitHub Actions workflow.
 - Added ELF PIE, /system/bin/linker64, 16 KiB PT_LOAD, runtime dependency, and NEON disassembly checks.
 - Kept the existing 768-hidden NNUE layout and no-network hand-written evaluation fallback.
 - No DotProd artifact is produced: the current Lucerna network uses signed-int16 weights, and the new backend is baseline NEON.
+
+Compiler-compatibility follow-up
+
+- Replaced std::atomic_ref with relaxed Clang/GCC __atomic built-ins, preserving atomic TT slot loads/stores without requiring libc++ atomic_ref.
+- Replaced std::aligned_alloc with POSIX posix_memalign for 64-byte TT allocation on Android Bionic; Windows keeps _aligned_malloc.
+- Restored standard std::thread creation instead of custom Android pthread stack sizing.

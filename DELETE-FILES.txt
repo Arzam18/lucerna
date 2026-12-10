@@ -1,0 +1,3 @@
+Files to delete from the repository:
+src/engine_thread.h
+scripts/check-android-stack.py
