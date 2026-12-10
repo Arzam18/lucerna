@@ -93,8 +93,20 @@ make ARCH=x86-64-v2       # SSE4.2/POPCNT build
 make ARCH=x86-64          # baseline build
 ```
 
-The network in `nets/` is embedded at compile time. If static linking fails on Linux, use
-`make LDFLAGS=`. The training scripts are in `tools/`.
+For Android ARM64 (Bionic, baseline ARMv8-A NEON), install Android NDK r27c and build with:
+
+```
+make CXX="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android24-clang++" \
+  ARCH=armv8-a+simd EXE=lucerna-android-arm64-neon \
+  CXXFLAGS="-std=c++20 -O3 -DNDEBUG -Wall -Wextra -pthread -DLUCERNA_HIDDEN=768 -march=armv8-a+simd" \
+  LDFLAGS="-static-libstdc++ -pthread -Wl,-z,max-page-size=16384 -Wl,-z,common-page-size=16384"
+```
+
+The Android build uses Bionic and gives engine-created worker threads explicit 4 MiB stacks.
+Lucerna's current NNUE uses signed 16-bit weights, so an ARM DotProd build is not provided; the
+Android backend uses baseline NEON widening arithmetic. The network in `nets/` is embedded at
+compile time when `nets/default.nnue` is present. If no network is present, the engine retains
+its documented hand-written evaluation fallback. The training scripts are in `tools/`.
 
 ## UCI options
 
