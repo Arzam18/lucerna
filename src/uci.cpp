@@ -1,4 +1,3 @@
-#include "engine_thread.h"
 #include "uci.h"
 #include <algorithm>
 #include <chrono>
@@ -47,7 +46,7 @@ constexpr int MAX_THREADS = 64;
 
 Searcher searcher;
 std::vector<std::unique_ptr<Searcher>> helperPool; // Threads - 1 helper searchers
-EngineThread searchThread;
+std::thread searchThread;
 
 void set_threads(int n) {
     helperPool.clear();
@@ -136,7 +135,7 @@ void cmd_go(std::istringstream& is) {
     }
 
     searcher.stopFlag = false;
-    searchThread = EngineThread([limits]() {
+    searchThread = std::thread([limits]() {
         SearchResult r = searcher.go(limits);
         sync_print("bestmove " + move_to_uci(r.bestMove));
     });

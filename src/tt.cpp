@@ -1,5 +1,4 @@
 #include "tt.h"
-#include <atomic>
 #include <cstdlib>
 #include <cstring>
 #ifdef _WIN32
@@ -20,18 +19,23 @@ uint64_t pack(Move move, int score, int eval, int depth, int genBound) {
 }
 
 uint64_t load(const uint64_t& v) {
-    return std::atomic_ref<const uint64_t>(v).load(std::memory_order_relaxed);
+    // Keep the relaxed atomic access semantics without requiring C++20 atomic_ref,
+    // which is not exposed by every Android NDK libc++ configuration.
+    return __atomic_load_n(&v, __ATOMIC_RELAXED);
 }
 
 void save(uint64_t& v, uint64_t x) {
-    std::atomic_ref<uint64_t>(v).store(x, std::memory_order_relaxed);
+    __atomic_store_n(&v, x, __ATOMIC_RELAXED);
 }
 
 void* alloc_aligned(size_t bytes) {
 #ifdef _WIN32
     return _aligned_malloc(bytes, 64);
 #else
-    return std::aligned_alloc(64, bytes);
+    // POSIX allocation is available on Android Bionic and guarantees 64-byte alignment.
+    void* ptr = nullptr;
+    if (::posix_memalign(&ptr, 64, bytes) != 0) return nullptr;
+    return ptr;
 #endif
 }
 

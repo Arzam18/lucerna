@@ -1,4 +1,3 @@
-#include "engine_thread.h"
 #include "datagen.h"
 #include <atomic>
 #include <chrono>
@@ -212,12 +211,12 @@ void run_rescore(const RescoreConfig& cfg) {
     std::filesystem::path outDir = std::filesystem::path(cfg.out).parent_path();
     if (!outDir.empty()) std::filesystem::create_directories(outDir);
 
-    std::vector<EngineThread> threads;
+    std::vector<std::thread> threads;
     for (int i = 0; i < cfg.threads; i++) threads.emplace_back(rescore_worker, i, std::cref(cfg));
 
     auto t0 = std::chrono::steady_clock::now();
     std::atomic<bool> done{false};
-    EngineThread reporter([&]() {
+    std::thread reporter([&]() {
         while (!done) {
             for (int i = 0; i < 300 && !done; i++) std::this_thread::sleep_for(std::chrono::milliseconds(100));
             double sec = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
@@ -236,12 +235,12 @@ void run_datagen(const DatagenConfig& cfg) {
     if (!outDir.empty()) std::filesystem::create_directories(outDir);
 
     uint64_t perThread = (cfg.positions + cfg.threads - 1) / cfg.threads;
-    std::vector<EngineThread> threads;
+    std::vector<std::thread> threads;
     for (int i = 0; i < cfg.threads; i++) threads.emplace_back(worker, i, std::cref(cfg), perThread);
 
     auto t0 = std::chrono::steady_clock::now();
     std::atomic<bool> done{false};
-    EngineThread reporter([&]() {
+    std::thread reporter([&]() {
         while (!done) {
             for (int i = 0; i < 300 && !done; i++) std::this_thread::sleep_for(std::chrono::milliseconds(100));
             double sec = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();

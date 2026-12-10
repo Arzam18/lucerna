@@ -1,4 +1,3 @@
-#include "engine_thread.h"
 #include "search.h"
 #include <algorithm>
 #include <cmath>
@@ -713,7 +712,7 @@ SearchResult Searcher::go(const SearchLimits& limits) {
     setup_time(limits);
     nodeLimit = limits.nodes;
 
-    std::vector<EngineThread> helperThreads;
+    std::vector<std::thread> helperThreads;
     if (isMain) {
         tt->new_search(); // only the main thread ages the table
         for (Searcher* h : helpers) {
