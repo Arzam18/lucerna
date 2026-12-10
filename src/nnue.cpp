@@ -5,6 +5,8 @@
 #include <memory>
 #if defined(__AVX2__)
 #include <immintrin.h>
+#elif defined(__aarch64__) && defined(__ARM_NEON)
+#include <arm_neon.h>
 #endif
 
 #ifdef EVALFILE
@@ -31,6 +33,38 @@ namespace Nnue {
 bool active = false;
 
 namespace {
+
+#if defined(__aarch64__) && defined(__ARM_NEON)
+// Exact 16-bit accumulator operations for AArch64 NEON. Arithmetic intentionally
+// wraps in the same 16-bit domain as the original scalar implementation.
+inline void add_i16(int16_t* dst, const int16_t* src) {
+    for (int i = 0; i < HIDDEN; i += 8)
+        vst1q_s16(dst + i, vaddq_s16(vld1q_s16(dst + i), vld1q_s16(src + i)));
+}
+
+inline void sub_i16(int16_t* dst, const int16_t* src) {
+    for (int i = 0; i < HIDDEN; i += 8)
+        vst1q_s16(dst + i, vsubq_s16(vld1q_s16(dst + i), vld1q_s16(src + i)));
+}
+
+inline void add_sub_i16(int16_t* dst, const int16_t* add, const int16_t* sub) {
+    for (int i = 0; i < HIDDEN; i += 8) {
+        int16x8_t value = vaddq_s16(vld1q_s16(dst + i), vld1q_s16(add + i));
+        value = vsubq_s16(value, vld1q_s16(sub + i));
+        vst1q_s16(dst + i, value);
+    }
+}
+
+inline void add_sub2_i16(int16_t* dst, const int16_t* add,
+                         const int16_t* sub1, const int16_t* sub2) {
+    for (int i = 0; i < HIDDEN; i += 8) {
+        int16x8_t value = vaddq_s16(vld1q_s16(dst + i), vld1q_s16(add + i));
+        value = vsubq_s16(value, vld1q_s16(sub1 + i));
+        value = vsubq_s16(value, vld1q_s16(sub2 + i));
+        vst1q_s16(dst + i, value);
+    }
+}
+#endif
 
 constexpr size_t NET_BYTES = sizeof(int16_t) * (INPUTS * HIDDEN + HIDDEN + OUTPUT_BUCKETS * 2 * HIDDEN)
                            + sizeof(int32_t) * OUTPUT_BUCKETS;
@@ -86,7 +120,11 @@ void add_piece(Accumulator& acc, int pc, int sq, const int kings[2]) {
     for (int p = 0; p < 2; p++) {
         const int16_t* w = net->ftWeights + feature(p, pc, sq, kings[p]) * HIDDEN;
         int16_t* a = acc.v[p];
+#if defined(__aarch64__) && defined(__ARM_NEON)
+        add_i16(a, w);
+#else
         for (int i = 0; i < HIDDEN; i++) a[i] += w[i];
+#endif
     }
 }
 
@@ -94,7 +132,11 @@ void remove_piece(Accumulator& acc, int pc, int sq, const int kings[2]) {
     for (int p = 0; p < 2; p++) {
         const int16_t* w = net->ftWeights + feature(p, pc, sq, kings[p]) * HIDDEN;
         int16_t* a = acc.v[p];
+#if defined(__aarch64__) && defined(__ARM_NEON)
+        sub_i16(a, w);
+#else
         for (int i = 0; i < HIDDEN; i++) a[i] -= w[i];
+#endif
     }
 }
 
@@ -103,7 +145,11 @@ void move_piece(Accumulator& acc, int pc, int from, int to, const int kings[2]) 
         const int16_t* wf = net->ftWeights + feature(p, pc, from, kings[p]) * HIDDEN;
         const int16_t* wt = net->ftWeights + feature(p, pc, to, kings[p]) * HIDDEN;
         int16_t* a = acc.v[p];
+#if defined(__aarch64__) && defined(__ARM_NEON)
+        add_sub_i16(a, wt, wf);
+#else
         for (int i = 0; i < HIDDEN; i++) a[i] += wt[i] - wf[i];
+#endif
     }
 }
 
@@ -114,21 +160,39 @@ void apply_delta(const Accumulator& in, Accumulator& out, const AccDelta& d) {
         if (d.nAdd == 1 && d.nSub == 1) {
             const int16_t* a = net->ftWeights + feature(p, d.addPc[0], d.addSq[0], d.kings[p]) * HIDDEN;
             const int16_t* s = net->ftWeights + feature(p, d.subPc[0], d.subSq[0], d.kings[p]) * HIDDEN;
+#if defined(__aarch64__) && defined(__ARM_NEON)
+            std::memcpy(o, in.v[p], sizeof(in.v[p]));
+            add_sub_i16(o, a, s);
+#else
             for (int i = 0; i < HIDDEN; i++) o[i] = int16_t(in.v[p][i] + a[i] - s[i]);
+#endif
         } else if (d.nAdd == 1 && d.nSub == 2) {
             const int16_t* a = net->ftWeights + feature(p, d.addPc[0], d.addSq[0], d.kings[p]) * HIDDEN;
             const int16_t* s1 = net->ftWeights + feature(p, d.subPc[0], d.subSq[0], d.kings[p]) * HIDDEN;
             const int16_t* s2 = net->ftWeights + feature(p, d.subPc[1], d.subSq[1], d.kings[p]) * HIDDEN;
+#if defined(__aarch64__) && defined(__ARM_NEON)
+            std::memcpy(o, in.v[p], sizeof(in.v[p]));
+            add_sub2_i16(o, a, s1, s2);
+#else
             for (int i = 0; i < HIDDEN; i++) o[i] = int16_t(in.v[p][i] + a[i] - s1[i] - s2[i]);
+#endif
         } else {
             std::memcpy(o, in.v[p], sizeof(in.v[p]));
             for (int k = 0; k < d.nAdd; k++) {
                 const int16_t* w = net->ftWeights + feature(p, d.addPc[k], d.addSq[k], d.kings[p]) * HIDDEN;
+#if defined(__aarch64__) && defined(__ARM_NEON)
+                add_i16(o, w);
+#else
                 for (int i = 0; i < HIDDEN; i++) o[i] += w[i];
+#endif
             }
             for (int k = 0; k < d.nSub; k++) {
                 const int16_t* w = net->ftWeights + feature(p, d.subPc[k], d.subSq[k], d.kings[p]) * HIDDEN;
+#if defined(__aarch64__) && defined(__ARM_NEON)
+                sub_i16(o, w);
+#else
                 for (int i = 0; i < HIDDEN; i++) o[i] -= w[i];
+#endif
             }
         }
     }
@@ -140,7 +204,11 @@ void refresh_perspective(Accumulator& acc, const int* board, int perspective, in
     for (int sq = 0; sq < 64; sq++) {
         if (board[sq] == 12) continue;
         const int16_t* w = net->ftWeights + feature(perspective, board[sq], sq, ksq) * HIDDEN;
+#if defined(__aarch64__) && defined(__ARM_NEON)
+        add_i16(a, w);
+#else
         for (int i = 0; i < HIDDEN; i++) a[i] += w[i];
+#endif
     }
 }
 
@@ -158,11 +226,19 @@ void refresh_cached(Accumulator& acc, RefreshCache& cache, const uint64_t pieceB
         uint64_t add = pieceBB[pc] & ~en.bb[pc], sub = en.bb[pc] & ~pieceBB[pc];
         for (; add; add &= add - 1) {
             const int16_t* w = net->ftWeights + feature(perspective, pc, __builtin_ctzll(add), ksq) * HIDDEN;
+#if defined(__aarch64__) && defined(__ARM_NEON)
+            add_i16(en.v, w);
+#else
             for (int i = 0; i < HIDDEN; i++) en.v[i] += w[i];
+#endif
         }
         for (; sub; sub &= sub - 1) {
             const int16_t* w = net->ftWeights + feature(perspective, pc, __builtin_ctzll(sub), ksq) * HIDDEN;
+#if defined(__aarch64__) && defined(__ARM_NEON)
+            sub_i16(en.v, w);
+#else
             for (int i = 0; i < HIDDEN; i++) en.v[i] -= w[i];
+#endif
         }
         en.bb[pc] = pieceBB[pc];
     }
@@ -205,6 +281,33 @@ int64_t screlu_dot(const int16_t* a, const int16_t* lo, const int16_t* hi) {
         sumHi = _mm256_add_epi32(sumHi, _mm256_madd_epi16(v, _mm256_mullo_epi16(v, wh)));
     }
     return hsum_epi32(sumLo) + 128 * hsum_epi32(sumHi);
+#elif defined(__aarch64__) && defined(__ARM_NEON)
+    // Reconstruct each original int16 weight exactly, then multiply v^2 by
+    // the full signed weight in 64-bit lanes. This does not rely on the
+    // narrower hi-product range used by the x86 AVX2 fast path.
+    const int32x4_t zero = vdupq_n_s32(0);
+    const int32x4_t qa = vdupq_n_s32(QA);
+    int64x2_t sums[4] = {vdupq_n_s64(0), vdupq_n_s64(0),
+                         vdupq_n_s64(0), vdupq_n_s64(0)};
+    for (int i = 0; i < HIDDEN; i += 8) {
+        int16x8_t av = vld1q_s16(a + i);
+        int32x4_t v0 = vmaxq_s32(zero, vminq_s32(qa, vmovl_s16(vget_low_s16(av))));
+        int32x4_t v1 = vmaxq_s32(zero, vminq_s32(qa, vmovl_s16(vget_high_s16(av))));
+        int32x4_t wlo = vmovl_s16(vget_low_s16(vld1q_s16(lo + i)));
+        int32x4_t whi = vmovl_s16(vget_low_s16(vld1q_s16(hi + i)));
+        int32x4_t w0 = vaddq_s32(wlo, vshlq_n_s32(whi, 7));
+        wlo = vmovl_s16(vget_high_s16(vld1q_s16(lo + i)));
+        whi = vmovl_s16(vget_high_s16(vld1q_s16(hi + i)));
+        int32x4_t w1 = vaddq_s32(wlo, vshlq_n_s32(whi, 7));
+        int32x4_t sq0 = vmulq_s32(v0, v0);
+        int32x4_t sq1 = vmulq_s32(v1, v1);
+        sums[0] = vaddq_s64(sums[0], vmull_s32(vget_low_s32(sq0), vget_low_s32(w0)));
+        sums[1] = vaddq_s64(sums[1], vmull_s32(vget_high_s32(sq0), vget_high_s32(w0)));
+        sums[2] = vaddq_s64(sums[2], vmull_s32(vget_low_s32(sq1), vget_low_s32(w1)));
+        sums[3] = vaddq_s64(sums[3], vmull_s32(vget_high_s32(sq1), vget_high_s32(w1)));
+    }
+    return vaddvq_s64(vaddq_s64(sums[0], sums[1]))
+         + vaddvq_s64(vaddq_s64(sums[2], sums[3]));
 #else
     int64_t sum = 0;
     for (int i = 0; i < HIDDEN; i++) {
