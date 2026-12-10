@@ -1,0 +1,203 @@
+name: Lucerna Android ARM64 NEON
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/android.yml'
+      - 'Makefile'
+      - 'src/**'
+      - 'scripts/build-android-arm64.sh'
+      - 'scripts/check-android-stack.py'
+      - 'README.md'
+      - 'nets/**'
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/android.yml'
+      - 'Makefile'
+      - 'src/**'
+      - 'scripts/build-android-arm64.sh'
+      - 'scripts/check-android-stack.py'
+      - 'README.md'
+      - 'nets/**'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: lucerna-android-arm64-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  host-validation:
+    name: Host build, UCI, and perft validation
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Checkout Lucerna
+        uses: actions/checkout@v4
+
+      - name: Install host compiler and tools
+        run: sudo apt-get update && sudo apt-get install -y g++ make file binutils python3
+
+      - name: Audit recursive search stack usage
+        run: python3 scripts/check-android-stack.py
+
+      - name: Build host engine
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p build
+          make -B -j2 ARCH=native EXE=build/lucerna-host LDFLAGS=
+
+      - name: UCI and perft smoke tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          printf 'uci\nisready\nposition startpos\ngo perft 4\nquit\n' | build/lucerna-host | tee build/host-smoke.txt
+          grep -q '^uciok$' build/host-smoke.txt
+          grep -q '^readyok$' build/host-smoke.txt
+          grep -q 'nodes 197281' build/host-smoke.txt
+
+  build-android:
+    name: Android Bionic ARM64 NEON
+    runs-on: ubuntu-24.04
+    needs: host-validation
+    timeout-minutes: 45
+    env:
+      ANDROID_NDK_VERSION: r27c
+      ANDROID_API: 24
+      HIDDEN: 768
+
+    steps:
+      - name: Checkout Lucerna
+        uses: actions/checkout@v4
+
+      - name: Install build tools
+        run: sudo apt-get update && sudo apt-get install -y curl unzip file binutils python3 make
+
+      - name: Install Android NDK r27c directly
+        shell: bash
+        run: |
+          set -euo pipefail
+          ARCHIVE="$RUNNER_TEMP/android-ndk-${ANDROID_NDK_VERSION}-linux.zip"
+          curl --fail --show-error --location \
+            --retry 8 --retry-all-errors --retry-delay 3 \
+            --connect-timeout 30 --max-time 1200 \
+            "https://dl.google.com/android/repository/android-ndk-${ANDROID_NDK_VERSION}-linux.zip" \
+            --output "$ARCHIVE"
+          unzip -q "$ARCHIVE" -d "$GITHUB_WORKSPACE"
+          NDK="$GITHUB_WORKSPACE/android-ndk-${ANDROID_NDK_VERSION}"
+          TOOLCHAIN="$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          test -x "$TOOLCHAIN/aarch64-linux-android${ANDROID_API}-clang++"
+          test -x "$TOOLCHAIN/llvm-readelf"
+          test -x "$TOOLCHAIN/llvm-objdump"
+          echo "ANDROID_NDK_HOME=$NDK" >> "$GITHUB_ENV"
+          echo "ANDROID_TOOLCHAIN=$TOOLCHAIN" >> "$GITHUB_ENV"
+
+      - name: Check embedded network availability
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ -s nets/default.nnue ]]; then
+            echo "Embedding network: $(stat -c '%s bytes' nets/default.nnue)"
+            sha256sum nets/default.nnue
+          else
+            echo '::warning::nets/default.nnue is absent. The engine will use its hand-written evaluation fallback; no replacement network is fabricated.'
+          fi
+
+      - name: Audit Android compiler-generated search stack
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p build/stack-audit
+          "$ANDROID_TOOLCHAIN/aarch64-linux-android${ANDROID_API}-clang++" \
+            -std=c++20 -O3 -DNDEBUG -pthread -Isrc -fstack-usage \
+            -march=armv8-a+simd -DLUCERNA_HIDDEN=${HIDDEN} \
+            -c src/search.cpp -o build/stack-audit/search.o
+          test -s build/stack-audit/search.su
+          python3 scripts/check-android-stack.py --stack-usage build/stack-audit/search.su
+
+      - name: Build Android ARM64 Bionic NEON
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          bash scripts/build-android-arm64.sh dist/lucerna-2.0-dev-android-arm64-neon
+
+      - name: Verify Android AArch64 PIE, Bionic linker, 16 KB alignment and NEON
+        shell: bash
+        run: |
+          set -euo pipefail
+          BIN=dist/lucerna-2.0-dev-android-arm64-neon
+          READELF="$ANDROID_TOOLCHAIN/llvm-readelf"
+          OBJDUMP="$ANDROID_TOOLCHAIN/llvm-objdump"
+          test -s "$BIN"
+          file "$BIN" | tee dist/file.txt
+          file "$BIN" | grep -q 'ELF 64-bit LSB pie executable, ARM aarch64'
+          "$READELF" -h "$BIN" | tee dist/elf-header.txt
+          grep -q 'Type:.*DYN' dist/elf-header.txt
+          grep -q 'Machine:.*AArch64' dist/elf-header.txt
+          "$READELF" -lW "$BIN" | tee dist/program-headers.txt
+          grep -Fq '/system/bin/linker64' dist/program-headers.txt
+          python3 - dist/program-headers.txt <<'PY'
+          import sys
+          aligns=[]
+          for line in open(sys.argv[1], encoding='utf-8'):
+              f=line.split()
+              if f and f[0]=='LOAD': aligns.append(int(f[-1],16))
+          if not aligns or any(x < 0x4000 for x in aligns):
+              raise SystemExit(f'PT_LOAD alignment below 16 KB: {[hex(x) for x in aligns]}')
+          print('PT_LOAD alignment:', [hex(x) for x in aligns])
+          PY
+          "$READELF" -dW "$BIN" | tee dist/dynamic.txt
+          grep -Fq 'Shared library: [libc.so]' dist/dynamic.txt
+          if grep -Eqi 'libc\+\+_shared\.so|libstdc\+\+\.so|ld-musl|libc\.musl' dist/dynamic.txt; then
+            echo 'Unexpected shared C++ or musl dependency.' >&2
+            exit 1
+          fi
+          "$OBJDUMP" -d "$BIN" > dist/disassembly.txt
+          grep -Eiq '\b(smull2?|smlal2?)\b' dist/disassembly.txt || {
+            echo 'Expected AArch64 NEON instructions not found.' >&2
+            exit 1
+          }
+          if grep -Eiq '\b(sdot|udot)\b' dist/disassembly.txt; then
+            echo 'The baseline NEON executable unexpectedly contains DotProd instructions.' >&2
+            exit 1
+          fi
+
+      - name: Build artifact metadata
+        shell: bash
+        run: |
+          set -euo pipefail
+          {
+            echo 'Engine: Lucerna 2.0-dev'
+            echo 'Target: Android Bionic aarch64-linux-android'
+            echo 'NDK: r27c (27.2.12479018)'
+            echo "Android API: ${ANDROID_API}"
+            echo "NNUE hidden width: ${HIDDEN}"
+            if [[ -s nets/default.nnue ]]; then
+              echo "NNUE: embedded nets/default.nnue; SHA-256 $(sha256sum nets/default.nnue | awk '{print $1}')"
+            else
+              echo 'NNUE: absent; hand-written evaluation fallback'
+            fi
+            echo 'ISA: ARMv8-A + NEON; DotProd not used for int16 network'
+            echo 'Thread stacks: 4 MiB for each engine-created Android thread'
+            echo 'ELF: AArch64 PIE; /system/bin/linker64; PT_LOAD >= 16 KiB'
+            echo 'C++ runtime: static libc++'
+          } | tee dist/BUILD-INFO.txt
+          sha256sum dist/lucerna-2.0-dev-android-arm64-neon | tee dist/SHA256SUMS
+
+      - name: Upload Android ARM64 NEON engine
+        uses: actions/upload-artifact@v4
+        with:
+          name: Lucerna-2.0-dev-Android-ARM64-NEON
+          path: |
+            dist/lucerna-2.0-dev-android-arm64-neon
+            dist/BUILD-INFO.txt
+            dist/SHA256SUMS
+          if-no-files-found: error
+          retention-days: 90
+          compression-level: 9
